@@ -474,6 +474,19 @@ test("compareCtes: a {% set %} computed from a changed one changes too, so whate
   assert.deepEqual(compareCtes(own(1), own(2)).map((s) => s.status), ["same", "same"]);
 });
 
+test("compareCtes: a CTE named like a clause word (sample, model, start, sort) is read where a relation goes", () => {
+  const statuses = (a: string, b: string) => compareCtes(a, b).map((s) => s.status);
+  for (const name of ["sample", "model", "start", "sort", "cluster", "pivot"]) {
+    const sql = (v: number) => `with ${name} as (select ${v} as id), report as (select * from ${name}) select * from report`;
+    assert.deepEqual(statuses(sql(1), sql(3)), ["changed", "affected", "affected"], name);
+  }
+  const joined = (v: number) => `with sample as (select ${v} as id), o as (select 1 as id), r as (select * from o join sample s on s.id = o.id) select * from r`;
+  assert.deepEqual(statuses(joined(1), joined(2)), ["changed", "same", "affected", "affected"]);
+  // After a relation, SAMPLE is still Snowflake's clause, not an alias or a table.
+  const sampled = (v: number) => `with t as (select ${v} as a), sample as (select 9), r as (select * from t sample (10)) select * from r`;
+  assert.deepEqual(statuses(sampled(1), sampled(2)), ["changed", "same", "affected", "affected"]);
+});
+
 test("compareCtes: an unchanged CTE reading a removed one is affected; no CTEs compares the whole text", () => {
   assert.deepEqual(compareCtes("with a as (select 1), b as (select * from a) select * from b", "with b as (select * from a) select * from b"), [
     { name: "b", status: "affected" },

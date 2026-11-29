@@ -483,7 +483,8 @@ function parseFromList(toks: Positioned[], i: number, depth: number, sql: string
     const { token, depth: d } = toks[i];
     if (d < depth) break;
     if (d === depth) {
-      if (token.kind === "word" && FROM_END.has(token.text.toLowerCase())) break;
+      // Where a relation is wanted, `sample` or `model` is a table's name; only after one is it a clause.
+      if (!want && token.kind === "word" && FROM_END.has(token.text.toLowerCase())) break;
       if (want) {
         const relation = relationAt(toks, i, sql);
         if (!relation) return i;
