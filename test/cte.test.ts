@@ -458,6 +458,22 @@ test("compareCtes: spacing inside a string in a {% set %} before WITH counts; ar
   ]);
 });
 
+test("compareCtes: a {% set %} computed from a changed one changes too, so whatever uses it is affected", () => {
+  const sql = (base: number) =>
+    `{% set base = ${base} %}\n{%- set threshold = base + 1 -%}\n{% set label %}x{{ threshold }}{% endset %}\n` +
+    "with totals as (select {{ threshold }} as amount), tagged as (select '{{ label }}' as l), other as (select 2 as x)\nselect * from totals";
+  assert.deepEqual(compareCtes(sql(1), sql(5)), [
+    { name: "totals", status: "affected" },
+    { name: "tagged", status: "affected" },
+    { name: "other", status: "same" },
+    { status: "affected", jinjaChanged: true },
+  ]);
+  assert.deepEqual(compareCtes(sql(1), sql(1)).map((s) => s.status), ["same", "same", "same", "same"]);
+  // A name that only contains the changed one's name doesn't read it.
+  const own = (base: number) => `{% set base = ${base} %}{% set baseline = 3 %}\nwith t as (select {{ baseline }} as b) select * from t`;
+  assert.deepEqual(compareCtes(own(1), own(2)).map((s) => s.status), ["same", "same"]);
+});
+
 test("compareCtes: an unchanged CTE reading a removed one is affected; no CTEs compares the whole text", () => {
   assert.deepEqual(compareCtes("with a as (select 1), b as (select * from a) select * from b", "with b as (select * from a) select * from b"), [
     { name: "b", status: "affected" },
