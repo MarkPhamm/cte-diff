@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A `{% set %}` before the `with` that is computed from another one, such as `{% set threshold = base + 1 %}`, counts as changed when `base` changes, so the CTEs that use `threshold` are marked **reads a changed CTE**. Before, only the CTEs that used `base` itself were marked, and the sidebar showed the rest as unchanged although their rows changed.
 - A model wrapped in a `{% call %}` block whose macro outputs its body, such as `{% call emit() %}with orders as (...) select * from orders{% endcall %}`, gets ▶ Preview and ⇄ Compare sides on its CTEs again, and they show in the sidebar. Since the `{% set %}` block fix above, every `{% call %}` was read as silent and the model showed no CTEs. Only dbt's `statement`, `noop_statement` and `set_sql_header` calls are read as silent now.
 - A model that builds a `run_query` query in a `{% set payment_methods_query %}...{% endset %}` block before its `with`, as in dbt's Jinja docs, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. The same goes for a `{% call statement() %}` or `{% macro %}` block there. Before, the parser read the block's SQL as the model's own and found no CTEs.
 - A model whose `config()` holds a nested dict on one line, such as BigQuery's `partition_by={..., 'range': {'start': 0, 'end': 100, 'interval': 10}}` or `meta={'owner': {'team': 'finance'}}`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, the parser ended the `{{ config(...) }}` at the inner dict's `}}` and found no CTEs.
