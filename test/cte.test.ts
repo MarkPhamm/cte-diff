@@ -557,6 +557,20 @@ test("parse: a {% set %}, {% call %} or {% macro %} block before WITH is Jinja, 
   assert.equal(jinjaClosers("{% set q %}select 1"), "\n{% endset %}");
 });
 
+test("parse: a {% call %} block that outputs its body keeps the model's CTEs; statement and set_sql_header stay silent", () => {
+  const sql = "{% call emit() %}\nwith orders as (select 1 as id)\nselect * from orders\n{% endcall %}\n";
+  assert.deepEqual(parse(sql).ctes.map((c) => c.name), ["orders"]);
+  assert.equal(cteQuery(sql, "orders"), "{% call emit() %}\nwith orders as (select 1 as id)\n{% endcall %}\nselect * from orders");
+  const body = "\nwith a as (select 1) select * from a";
+  for (const head of [
+    "{% call statement('m', fetch_result=True) %}with x as (select 1) select * from x{% endcall %}",
+    "{%- call set_sql_header(config) -%}create temp function f() as (1);{%- endcall %}",
+    "{% call adapter.dispatch('x')() %}{% endcall %}{% call noop_statement('main', 'ok') %}select 1{% endcall %}",
+  ]) {
+    assert.deepEqual(parse(head + body).ctes.map((c) => c.name), ["a"], head);
+  }
+});
+
 test("parse: a Jinja tag ends at its own }} or %}, not at a nested dict's closing braces or one inside a string", () => {
   const body = "\nwith orders as (select * from {{ ref('stg_orders') }})\nselect * from orders";
   const heads = [
