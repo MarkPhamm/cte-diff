@@ -123,11 +123,16 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
 /** Jinja blocks whose body is not output: a query built for `run_query`, a statement, a macro. */
 const SILENT_BLOCK = /^{%[-+]?\s*(set|call|macro)\b([^]*?)[-+]?%}$/;
 
+/** dbt's macros that capture a `{% call %}` body rather than output it: a statement run for its result, a SQL header.
+ * Any other call outputs whatever its macro does with `caller()`, often the body itself. */
+const SILENT_CALL = /^\s*(?:\w+\.)?(?:statement|noop_statement|set_sql_header)\s*\(/;
+
 /** When the tag from `start` to `tagEnd` opens a block whose body isn't output (`{% set x %}`, not `{% set x = 1 %}`;
- * `{% call %}`; `{% macro %}`), the offset past its matching end tag; undefined for any other tag, or a block left open. */
+ * `{% call statement(...) %}`; `{% macro %}`), the offset past its matching end tag; undefined for any other tag, or a
+ * block left open. */
 function silentBlockEnd(sql: string, start: number, tagEnd: number): number | undefined {
   const m = SILENT_BLOCK.exec(sql.slice(start, tagEnd));
-  if (!m || (m[1] === "set" && m[2].includes("="))) return undefined;
+  if (!m || (m[1] === "set" && m[2].includes("=")) || (m[1] === "call" && !SILENT_CALL.test(m[2]))) return undefined;
   const tag = m[1];
   const tags = /{%[-+]?\s*(end)?(\w+)([^]*?)%}/g;
   tags.lastIndex = tagEnd;
