@@ -589,7 +589,18 @@ test("parse: a {% set %}, {% call %} or {% macro %} block before WITH is Jinja, 
 test("parse: a {% call %} block that outputs its body keeps the model's CTEs; statement and set_sql_header stay silent", () => {
   const sql = "{% call emit() %}\nwith orders as (select 1 as id)\nselect * from orders\n{% endcall %}\n";
   assert.deepEqual(parse(sql).ctes.map((c) => c.name), ["orders"]);
-  assert.equal(cteQuery(sql, "orders"), "{% call emit() %}\nwith orders as (select 1 as id)\n{% endcall %}\nselect * from orders");
+  assert.equal(cteQuery(sql, "orders"), "{% call emit() %}\nwith orders as (select 1 as id)\nselect * from orders\n{% endcall %}");
+  // A macro that wraps its caller in SQL gets the whole preview query as its caller, so the SELECT stays in the CTE's scope.
+  const wrapped = "{% macro wrap() %}select * from ({{ caller() }}) as wrapped{% endmacro %}\n{% call wrap() %}with orders as (select 1 as id) select * from orders{% endcall %}";
+  assert.equal(
+    cteQuery(wrapped, "orders"),
+    "{% macro wrap() %}select * from ({{ caller() }}) as wrapped{% endmacro %}\n{% call wrap() %}with orders as (select 1 as id)\nselect * from orders\n{% endcall %}",
+  );
+  // A block opened inside the call still closes before the SELECT.
+  assert.equal(
+    cteQuery("{% call emit() %}{% if x %}with a as (select 1){% endif %} select * from a{% endcall %}", "a"),
+    "{% call emit() %}{% if x %}with a as (select 1)\n{% endif %}\nselect * from a\n{% endcall %}",
+  );
   const body = "\nwith a as (select 1) select * from a";
   for (const head of [
     "{% call statement('m', fetch_result=True) %}with x as (select 1) select * from x{% endcall %}",
