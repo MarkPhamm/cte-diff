@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A variable's name inside a Jinja string, such as `{% set label = 'region' %}` or `{{ 'region' }}`, no longer counts as using that variable. Before, changing `{% set region %}` marked the CTEs that use `label` **reads a changed CTE**, although their SQL and rows were the same.
 - ▶ Preview works on a CTE inside a `{% call %}` block whose macro wraps its body in SQL, such as `select * from ({{ caller() }}) as wrapped`. The preview's `select * from <cte>` now stays inside the block, with the CTEs. Before, it went after `{% endcall %}`, outside the macro's parentheses, and dbt reported a syntax error.
 - A CTE named like a SQL clause word, such as `sample`, `model`, `start` or `sort`, counts as read by `from sample` or `join sample s`, so changing it marks its readers **reads a changed CTE**. Before, the sidebar left those readers marked unchanged.
 - A `{% set %}` before the `with` that is computed from another one, such as `{% set threshold = base + 1 %}`, counts as changed when `base` changes, so the CTEs that use `threshold` are marked **reads a changed CTE**. Before, only the CTEs that used `base` itself were marked, and the sidebar showed the rest as unchanged although their rows changed.
