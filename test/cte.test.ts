@@ -474,6 +474,23 @@ test("compareCtes: a {% set %} computed from a changed one changes too, so whate
   assert.deepEqual(compareCtes(own(1), own(2)).map((s) => s.status), ["same", "same"]);
 });
 
+test("compareCtes: a quoted name in a Jinja expression is a string, not a read of that variable", () => {
+  const statuses = (a: string, b: string) => compareCtes(a, b).map((s) => s.status);
+  const sql = (region: number, label: string) =>
+    `{% set region = ${region} %}\n{% set label = ${label} %}\nwith report as (select '{{ label }}' as v) select * from report`;
+  assert.deepEqual(compareCtes(sql(1, "'region'"), sql(2, "'region'")), [
+    { name: "report", status: "same" },
+    { status: "same", jinjaChanged: true },
+  ]);
+  assert.deepEqual(statuses(sql(1, '"region"'), sql(2, '"region"')), ["same", "same"]);
+  // Unquoted, it reads the variable, and so does a multi-step chain.
+  assert.deepEqual(statuses(sql(1, "region"), sql(2, "region")), ["affected", "affected"]);
+  assert.deepEqual(statuses(sql(1, "'x' ~ region ~ 'region'"), sql(2, "'x' ~ region ~ 'region'")), ["affected", "affected"]);
+  // A tag in the CTE itself that quotes the name doesn't read it either.
+  const own = (region: number) => `{% set region = ${region} %}\nwith report as (select {{ 'region' }} as v) select * from report`;
+  assert.deepEqual(statuses(own(1), own(2)), ["same", "same"]);
+});
+
 test("compareCtes: a CTE named like a clause word (sample, model, start, sort) is read where a relation goes", () => {
   const statuses = (a: string, b: string) => compareCtes(a, b).map((s) => s.status);
   for (const name of ["sample", "model", "start", "sort", "cluster", "pivot"]) {

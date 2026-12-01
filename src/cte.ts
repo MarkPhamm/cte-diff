@@ -851,8 +851,17 @@ export function compareCtes(left: string, right: string): CteStatus[] {
   const rs = sets(right, rp.withStart);
   const names = [...new Set([...ls.keys(), ...rs.keys()])];
   const vars = names.filter((v) => ls.get(v) !== rs.get(v));
+  // Whether Jinja code names variable `v` outside its string literals: `'region'` is a string, not a read of `region`.
+  const mentions = (code: string, v: string) => new RegExp(`\\b${v}\\b`).test(code.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, "''"));
+  const tagsIn = (s: string) => s.match(/{{.*?}}|{%.*?%}/gs) ?? [];
   // A set whose value reads a changed variable changes too, as `{% set threshold = base + 1 %}` does when `base` does.
-  const setReads = (v: string, w: string) => [ls.get(v), rs.get(v)].some((t) => t !== undefined && new RegExp(`\\b${w}\\b`).test(t.replace(/^{%[-+]?\s*set\s+\w+/, "")));
+  // `{% set x = ... %}` reads in its expression; a block `{% set x %}...{% endset %}` in the tags of its body.
+  const setReads = (v: string, w: string) =>
+    [ls.get(v), rs.get(v)].some((t) => {
+      if (t === undefined) return false;
+      const rest = t.replace(/^{%[-+]?\s*set\s+\w+/, "");
+      return (/^\s*=/.test(rest) ? [rest] : tagsIn(rest)).some((code) => mentions(code, w));
+    });
   for (let grew = true; grew; ) {
     grew = false;
     for (const v of names) if (!vars.includes(v) && vars.some((w) => setReads(v, w))) grew = vars.push(v) > 0;
@@ -860,8 +869,8 @@ export function compareCtes(left: string, right: string): CteStatus[] {
   // A variable used in a Jinja tag, or in a tag inside a string, such as `'{{ label }}'`.
   const usesVar = (from: number, to: number) =>
     tokensInRange(right, from, to, true).some(({ token }) => {
-      const tags = token.kind === "jinja" ? [token.text] : token.kind === "string" ? (token.text.match(/{{.*?}}|{%.*?%}/gs) ?? []) : [];
-      return tags.some((tag) => vars.some((v) => new RegExp(`\\b${v}\\b`).test(tag)));
+      const tags = token.kind === "jinja" ? [token.text] : token.kind === "string" ? tagsIn(token.text) : [];
+      return tags.some((tag) => vars.some((v) => mentions(tag, v)));
     });
   const statusOf = (dirty: Set<string>, changed: boolean, from: number, to: number): Status =>
     changed ? "changed" : usesVar(from, to) || [...reads(from, to)].some((w) => dirty.has(w)) ? "affected" : "same";
