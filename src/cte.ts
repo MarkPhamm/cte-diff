@@ -274,7 +274,13 @@ export function cteQuery(sql: string, name?: string, path: string[] = []): strin
   // `(with ...)`: the query wrapped in parentheses keeps them, so each one opened before the WITH closes at the end.
   let wraps = 0;
   for (const t of tokens(sql.slice(0, parse(sql).withStart))) if (t.text === "(") wraps++;
-  return `${kept}${jinjaClosers(kept)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}`;
+  // `{% call %}` and `{% filter %}` pass their body on whole (to a macro's caller(), to a filter), so the SELECT goes
+  // inside the innermost one, and only the blocks opened within it close first.
+  const open = openBlocks(kept);
+  const cut = open.findIndex((tag) => tag === "call" || tag === "filter");
+  const inner = cut < 0 ? open : open.slice(0, cut);
+  const outer = cut < 0 ? [] : open.slice(cut);
+  return `${kept}${endTags(inner)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}${endTags(outer)}`;
 }
 
 /** `sql` trimmed, without the `;` that ends it and any comments after that: the query goes inside other SQL. */
@@ -294,6 +300,14 @@ const JINJA_BLOCKS = new Set(["if", "for", "macro", "call", "filter", "set", "wi
 /** The end tags of the Jinja blocks `sql` leaves open, innermost first: a CTE inside `{% if %}` is cut off before the
  * `{% endif %}`, and dbt rejects a template whose block never closes. */
 export function jinjaClosers(sql: string): string {
+  return endTags(openBlocks(sql));
+}
+
+/** The end tags for Jinja blocks, given innermost first. */
+const endTags = (open: string[]) => open.map((tag) => `\n{% end${tag} %}`).join("");
+
+/** The Jinja blocks `sql` leaves open, innermost first. */
+function openBlocks(sql: string): string[] {
   const open: string[] = [];
   for (const t of tokens(sql)) {
     if (t.kind !== "jinja" || t.block || !t.text.startsWith("{%")) continue;
@@ -305,7 +319,7 @@ export function jinjaClosers(sql: string): string {
       if (i >= 0) open.length = i;
     } else if (JINJA_BLOCKS.has(tag) && !(tag === "set" && rest.includes("="))) open.push(tag);
   }
-  return open.reverse().map((tag) => `\n{% end${tag} %}`).join("");
+  return open.reverse();
 }
 
 /** A name as the warehouse resolves it: a double-quoted name exactly; BigQuery's backticks dropped from a single
