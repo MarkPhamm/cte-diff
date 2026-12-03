@@ -84,11 +84,13 @@ export function setupHtml(checks: [string, string][], ok: boolean, output: strin
   return `<h2>Setup</h2><table class="setup">${rows}</table>${verdict}`;
 }
 
-/** A preview: the rows, numbered, with row and column counts. */
-export function rowsHtml(what: string, rows: Row[], limit: number, meta?: string): string {
+/** A preview: the first `limit` rows, numbered, with row and column counts. dbt is asked for limit + 1 rows, so a row
+ * past the limit says the result was cut. */
+export function rowsHtml(what: string, fetched: Row[], limit: number, meta?: string): string {
+  const rows = fetched.slice(0, limit);
   const cols = columns(rows);
   let body = heading(what, [stat(plural(rows.length, "row")), stat(plural(cols.length, "column"))], meta);
-  if (rows.length >= limit) body += `<p class="muted">The first ${plural(limit, "row")}; sorting and filtering act on these. Raise <code>cteDiff.limit</code> for more.</p>`;
+  if (fetched.length > limit) body += `<p class="muted">The first ${plural(limit, "row")}; sorting and filtering act on these. Raise <code>cteDiff.limit</code> for more.</p>`;
   if (rows.length) {
     const trs = rows.map((r, i) => `<tr><td class="idx">${i + 1}</td>${cols.map((c) => cell(r, c)).join("")}</tr>`).join("");
     body += table(rows, cols, "idx", `<tbody>${trs}</tbody>`);

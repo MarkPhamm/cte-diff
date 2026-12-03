@@ -172,7 +172,7 @@ async function preview(uri: vscode.Uri, name?: string, within: string[] = []): P
   const doc = await vscode.workspace.openTextDocument(uri);
   const sql = cteQuery(doc.getText(), name, within);
   const what = `${label(name, within)} (${fileName(uri)})`;
-  const result = await run(uri, `Preview: ${label(name, within)}`, what, (o, signal) => sideSql(uri, sql, o, signal), fileName(uri));
+  const result = await run(uri, `Preview: ${label(name, within)}`, what, (o, signal) => sideSql(uri, sql, o, signal), fileName(uri), 1); // one more row than the setting: it says whether there are more
   if (result) showRows(`Preview: ${label(name, within)}`, what, result.rows, result.limit, result.meta);
 }
 
@@ -182,7 +182,7 @@ async function previewAt(uri: vscode.Uri, start: number, kind: "subquery" | "bra
   const doc = await vscode.workspace.openTextDocument(uri);
   const sql = build(doc.getText(), start);
   const what = `${kind} at line ${doc.positionAt(start).line + 1} (${fileName(uri)})`;
-  const result = await run(uri, `Preview: ${kind}`, what, (o, signal) => sideSql(uri, sql, o, signal), fileName(uri));
+  const result = await run(uri, `Preview: ${kind}`, what, (o, signal) => sideSql(uri, sql, o, signal), fileName(uri), 1);
   if (result) showRows(`Preview: ${kind}`, what, result.rows, result.limit, result.meta);
 }
 
