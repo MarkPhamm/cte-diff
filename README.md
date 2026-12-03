@@ -117,7 +117,7 @@ On Snowflake, DuckDB and BigQuery, rows become JSON and the query takes `left EX
 ## Requirements
 
 - dbt Fusion, or dbt-core 1.5 or later (both have `dbt show --inline`), with a working profile. **CTE Diff: Check Setup** runs `dbt debug` and shows what it finds.
-- Comparisons run on BigQuery, DuckDB, Redshift and Snowflake; dbt picks the SQL for your adapter. On another warehouse the panel says so, with a link to ask for it. Previews run on any warehouse dbt supports. On Redshift the comparison has no row counts, and its columns must line up on both sides: adding, dropping, renaming or reordering a column errors there instead of showing as a difference. On BigQuery a reordered column list shows as a difference.
+- Comparisons run on BigQuery, DuckDB, Redshift and Snowflake; dbt picks the SQL for your adapter. On another warehouse the panel says so, with a link to ask for it. Previews run on any warehouse dbt supports. On Redshift the comparison has no row counts and matches columns by position: adding or dropping a column, or changing one's type so it no longer lines up, errors there instead of showing as a difference, and a renamed column, or a reorder of compatible types, isn't caught. On BigQuery a reordered column list shows as a difference.
 - A trusted workspace: dbt runs the project's macros.
 
 ## Settings
