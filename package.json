@@ -438,11 +438,13 @@
         "cteDiff.projectDir": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "markdownDescription": "The dbt project to run queries in, relative to the workspace folder. Empty: the project holding the file, else the one in the workspace (asked once when there are several)."
         },
         "cteDiff.target": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "markdownDescription": "The dbt target (`--target`). Empty: the profile's default."
         },
         "cteDiff.dbtArgs": {
@@ -457,6 +459,7 @@
         "cteDiff.limit": {
           "type": "integer",
           "default": 100,
+          "scope": "resource",
           "minimum": 1,
           "description": "The most rows to fetch for a preview, and the most differing rows for a comparison."
         }
