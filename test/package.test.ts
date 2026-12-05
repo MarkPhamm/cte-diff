@@ -42,3 +42,12 @@ test("every command the code runs is contributed", () => {
   assert.ok(used.length > 0);
   for (const c of used) assert.ok(contributed.includes(c), c);
 });
+
+test("every setting takes a workspace folder's value", () => {
+  // setup() reads each one for the file's folder. VS Code drops a folder's value for a setting of the default `window`
+  // scope, so a multi-root workspace's per-folder target or limit would be ignored without an error.
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const settings: [string, { scope?: string }][] = Object.entries(pkg.contributes.configuration.properties);
+  assert.ok(settings.length > 0);
+  for (const [key, s] of settings) assert.ok(["resource", "machine-overridable"].includes(s.scope ?? ""), `${key} has scope ${s.scope ?? "window"}`);
+});
