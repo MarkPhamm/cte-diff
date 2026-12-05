@@ -122,20 +122,24 @@ export interface Counts {
 export interface Comparison {
   counts?: Counts;
   rows: { side: "left" | "right"; row: Row }[];
+  /** limitComparison dropped rows past the limit: how a raw comparison (Redshift), with no counts, knows it was cut. */
+  cut?: boolean;
 }
 
 /** The comparison with at most `limit` differing rows. dbt is asked for limit + 1 rows, so a JSON comparison's counts
- * row does not use up one of the differing rows; a raw comparison (Redshift) has no counts row and gets one row too many. */
+ * row does not use up one of the differing rows; a raw comparison (Redshift) has no counts row, and its extra row says
+ * there were more (`cut`). */
 export function limitComparison(c: Comparison, limit: number): Comparison {
-  return { ...c, rows: c.rows.slice(0, limit) };
+  return { ...c, rows: c.rows.slice(0, limit), ...(c.rows.length > limit && { cut: true }) };
 }
 
 /** How many rows differ in all, when the result holds fewer: the totals say so for a JSON comparison. A raw comparison
- * (Redshift) has no counts row, so a result of `limit` rows is cut. Undefined when every differing row is there. */
-export function cutFrom(c: Comparison, limit: number): number | undefined {
+ * (Redshift) has no counts row, so it is cut when limitComparison dropped its extra row; the count shown is then the
+ * rows kept. Undefined when every differing row is there. */
+export function cutFrom(c: Comparison, _limit: number): number | undefined {
   const total = c.counts ? c.counts.only_left + c.counts.only_right : undefined;
   if (total !== undefined) return c.rows.length < total ? total : undefined;
-  return c.rows.length >= limit ? c.rows.length : undefined;
+  return c.cut ? c.rows.length : undefined;
 }
 
 /** A column name that reads as a row's identifier: `id`, `order_id`, `ORDER_KEY`, `customer_sk`. */

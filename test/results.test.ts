@@ -116,7 +116,11 @@ test("a table comes with its toolbar; no rows, no toolbar", () => {
 test("a column header sorts; the row-number column doesn't", () => {
   const html = rowsHtml("x", [{ id: 1, name: "a" }], 100);
   assert.match(html, /<th class="idx"><\/th><th tabindex="0" title="Sort" class="num">id<\/th><th tabindex="0" title="Sort">name<\/th>/);
-  assert.match(rowsHtml("x", [{ id: 1 }, { id: 2 }], 2), /The first 2 rows; sorting and filtering act on these\./);
+  assert.match(rowsHtml("x", [{ id: 1 }, { id: 2 }, { id: 3 }], 2), /The first 2 rows; sorting and filtering act on these\./, "dbt returned one more row than the limit");
+  assert.doesNotMatch(rowsHtml("x", [{ id: 1 }, { id: 2 }], 2), /The first/, "exactly the limit is every row");
+  const cut = rowsHtml("x", [{ id: 1 }, { id: 2 }, { id: 3 }], 2);
+  assert.match(cut, /2 rows<\/span>/);
+  assert.doesNotMatch(cut, /<td class="idx">3<\/td>/, "the extra row isn't shown");
 });
 
 test("rowsHtml escapes values and marks NULLs", () => {

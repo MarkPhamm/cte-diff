@@ -20,6 +20,7 @@
 - A `{% set %}` before the `with` whose string gains or loses a space, such as `'a b'` to `'a  b'`, marks the CTEs that use it **reads a changed CTE**, including where it is used inside a string (`'{{ label }}'`). Before, the sidebar said **No CTE changed**.
 - When **Compare sides** finds no differing row and the same row count on each side, the panel says "Same distinct rows and the same row count", and that how often each row repeats isn't compared. Before, it said "Both sides return the same rows", although ids `1, 1, 2` against `1, 2, 2` match that way.
 - On Redshift, **Compare sides** works on a model with a column named `__row`, `__k` or `__side`, and shows that column. Before, a `__row` column made the comparison fail with a JSON error, and a `__k` or `__side` column was dropped from the rows shown.
+- A preview of a CTE that returns exactly `cteDiff.limit` rows (100 by default) no longer says "The first 100 rows … Raise `cteDiff.limit` for more": the preview fetches one extra row to tell whether there are more. The same goes for a Redshift comparison with exactly `cteDiff.limit` differing rows.
 
 ## 0.12.2
 

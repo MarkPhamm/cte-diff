@@ -181,8 +181,8 @@ if (root) {
     if (!near) return;
     show(runningHtml(what) + (engineEl.dataset.state === "ready" ? "" : '<p class="muted">Loading DuckDB into your browser, once (about 7 MB)…</p>'));
     try {
-      // As the extension asks dbt: 100 rows, and one more for a comparison's counts row.
-      const rows = await rowsOf(await duck(setEngine), forDuckdb(sql), sel.act === "compare" ? 101 : 100);
+      // As the extension asks dbt: 100 rows, and one more, which says whether there are more (or is a comparison's counts row).
+      const rows = await rowsOf(await duck(setEngine), forDuckdb(sql), 101);
       if (my !== latest) return;
       show(sel.act === "compare" ? comparisonHtml(what, limitComparison(readComparison(rows), 100), 100) : rowsHtml(what, rows, 100));
     } catch (e) {
