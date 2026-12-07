@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- ▶ Preview shows a row holding a NaN or infinite float, such as `log(0)` or `'nan'::double`, with `NaN`, `Infinity` or `-Infinity` in the cell. Before, dbt-core printed those values in a form the extension couldn't read, so the panel said **dbt failed** and showed the rows as the error. A DuckDB comparison whose differing rows held one failed the same way.
 - In a multi-root workspace, `cteDiff.target`, `cteDiff.limit` and `cteDiff.projectDir` set in a workspace folder's settings apply to that folder's SQL, as `cteDiff.dbtArgs` already did. Before, VS Code ignored those folder values, so previews and comparisons ran on the profile's default target and the default limit without saying so.
 - A variable's name inside a Jinja string, such as `{% set label = 'region' %}` or `{{ 'region' }}`, no longer counts as using that variable. Before, changing `{% set region %}` marked the CTEs that use `label` **reads a changed CTE**, although their SQL and rows were the same.
 - ▶ Preview works on a CTE inside a `{% call %}` block whose macro wraps its body in SQL, such as `select * from ({{ caller() }}) as wrapped`. The preview's `select * from <cte>` now stays inside the block, with the CTEs. Before, it went after `{% endcall %}`, outside the macro's parentheses, and dbt reported a syntax error.

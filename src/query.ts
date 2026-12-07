@@ -205,12 +205,13 @@ export function readComparison(rows: Row[]): Comparison {
     const side = get(r, "__side");
     const text = get(r, "__row");
     if (side === "counts") out.counts = JSON.parse(String(text));
-    else out.rows.push({ side: side === "left" ? "left" : "right", row: JSON.parse(String(text), exact) });
+    else out.rows.push({ side: side === "left" ? "left" : "right", row: JSON.parse(quoteNonFinite(String(text)), exact) });
   }
   return out;
 }
 
-/** The rows from `dbt show --output json`'s stdout, a number a double would round kept as its digits: dbt Fusion prints a JSON array on a line of its own; dbt-core
+/** The rows from `dbt show --output json`'s stdout, a number a double would round kept as its digits, and a NaN or
+ * infinite float as the text dbt-core prints for it (`NaN`, `Infinity`, `-Infinity`): dbt Fusion prints a JSON array on a line of its own; dbt-core
  * prints `{"node": ..., "show": [...]}`, possibly over several lines. Log lines around it are ignored. */
 export function parseShow(stdout: string): Row[] | undefined {
   const lines = stdout.split(/\r?\n/);
@@ -220,7 +221,7 @@ export function parseShow(stdout: string): Row[] | undefined {
     const text = balanced(lines.slice(i).join("\n").trimStart());
     if (!text) continue;
     try {
-      const v = JSON.parse(text, exact);
+      const v = JSON.parse(quoteNonFinite(text), exact);
       if (Array.isArray(v)) return v;
       if (Array.isArray(v?.show)) return v.show;
     } catch {
@@ -254,6 +255,25 @@ export function parseCompiled(stdout: string): string | undefined {
     if (m) return msg.slice(m.index + m[0].length).trim() || undefined;
   }
   return undefined;
+}
+
+/** `text` with the bare `NaN`, `Infinity` and `-Infinity` values dbt-core prints for such floats written as JSON
+ * strings, which JSON.parse would otherwise reject. Strings are left alone. */
+function quoteNonFinite(text: string): string {
+  let out = "";
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      continue;
+    }
+    const m = /^-?(?:NaN|Infinity)\b/.exec(text.slice(i, i + 9));
+    if (!m) continue;
+    out += `${text.slice(from, i)}"${m[0]}"`;
+    i += m[0].length - 1;
+    from = i + 1;
+  }
+  return out + text.slice(from);
 }
 
 /** The leading balanced JSON value of `s` (brackets matched outside strings), or undefined. */

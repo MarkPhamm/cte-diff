@@ -54,6 +54,17 @@ test("parseShow keeps an integer past 2^53 as its digits", () => {
   assert.deepEqual(parseShow(out), [{ id: "9007199254740993", small: 9007199254740991, amount: 1.5 }]);
 });
 
+test("parseShow reads the bare NaN and Infinity dbt-core prints for such floats, as text", () => {
+  const out = '{\n  "show": [\n    {\n      "id": 1,\n      "v": NaN,\n      "w": Infinity,\n      "z": -Infinity,\n      "s": "NaN or -Infinity, a string"\n    }\n  ]\n}\n';
+  assert.deepEqual(parseShow(out), [{ id: 1, v: "NaN", w: "Infinity", z: "-Infinity", s: "NaN or -Infinity, a string" }]);
+  assert.deepEqual(parseShow('[{"x": [NaN, 1.5, -Infinity]}]'), [{ x: ["NaN", 1.5, "-Infinity"] }]);
+});
+
+test("readComparison reads a DuckDB row holding NaN or -Infinity", () => {
+  const c = readComparison([{ __k: 1, __side: "left", __row: '{"id":1,"v":NaN,"z":-Infinity}' }]);
+  assert.deepEqual(c.rows, [{ side: "left", row: { id: 1, v: "NaN", z: "-Infinity" } }]);
+});
+
 test("parseShow reads dbt Fusion's output, logs around it", () => {
   // Captured from dbt 2.0.9: dbt show --inline ... --output json
   const out = `       dbt 2.0.9
