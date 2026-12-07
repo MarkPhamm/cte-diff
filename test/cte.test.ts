@@ -534,6 +534,16 @@ test("`//` before a column is DuckDB integer division", () => {
   assert.match(cteQuery(sql, "boxes"), /select units \/\/ pack as n from sales/);
 });
 
+test("`//` after a call's or an expression's `)` is DuckDB integer division", () => {
+  const sql = "with a as (select sum(x) // count(*) as h from t), b as (select * from a) select * from b";
+  assert.deepEqual(names(sql), ["a", "b"]);
+  assert.equal(cteQuery(sql, "a"), "with a as (select sum(x) // count(*) as h from t)\nselect * from a");
+  assert.deepEqual(names("with a as (select (x + y) // z as h from t), b as (select * from a) select * from b"), ["a", "b"]);
+  assert.deepEqual(names("with a as materialized (select max(x) // n as h from t), b as (select * from a) select * from b"), ["a", "b"]);
+  // A comment after a CTE's body stays a comment, column list or not, materialized or not.
+  assert.deepEqual(names("with a (x) as (select 1) // first CTE\n, b as not materialized (select 2) // second\nselect * from b"), ["a", "b"]);
+});
+
 test("a `//` comment still hides what follows it", () => {
   assert.deepEqual(names("with a as (select 1 // it's (one)\n), b as (select 2) select * from b"), ["a", "b"]);
   // Starts with a number but leaves a ( open: a comment.

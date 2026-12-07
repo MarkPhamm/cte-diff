@@ -44,11 +44,12 @@ function stringEnd(sql: string, from: number, escapes: boolean): number | undefi
 
 /** `//` between two operands is DuckDB integer division; otherwise a Snowflake comment. A comment can start like an
  * operand (`// 2026 migration`), so the rest of the line must also read as SQL: no `(` left open, no string left open.
- * A word after `)` stays a comment, as in `) // final CTE` between two CTEs. */
-function isDivision(sql: string, at: number): boolean {
+ * A word after a CTE's closing `)` stays a comment, as in `) // final CTE` between two CTEs; after the `)` of a call or
+ * an expression (`afterExpr`), as in `sum(x) // count(*)`, it is a divisor. */
+function isDivision(sql: string, at: number, afterExpr = false): boolean {
   const before = sql.slice(sql.lastIndexOf("\n", at - 1) + 1, at).trimEnd();
   const rest = sql.slice(at + 2, (sql.indexOf("\n", at) + 1 || sql.length + 1) - 1);
-  const operand = /^\s*\d/.test(rest) ? /[\w)"\]]$/.test(before) : /^\s*[A-Za-z_("]/.test(rest) && /[\w"\]]$/.test(before);
+  const operand = /^\s*\d/.test(rest) ? /[\w)"\]]$/.test(before) : /^\s*[A-Za-z_("]/.test(rest) && (afterExpr ? /[\w")\]]$/ : /[\w"\]]$/).test(before);
   return operand && rest.split("'").length % 2 === 1 && rest.split("(").length <= rest.split(")").length;
 }
 
@@ -67,11 +68,25 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
     const j = sql.indexOf(close, from);
     return j < 0 ? n : j + close.length;
   };
+  // Whether each open `(` starts a CTE's body (it follows `as`, or `as [not] materialized`), and whether the last
+  // token was a `)` closing a call or an expression rather than a CTE's body: a `//` after it can divide.
+  const opens: boolean[] = [];
+  let prev = "";
+  let afterExpr = false;
   while (i < n) {
     const c = sql[i];
     const two = sql.slice(i, i + 2);
-    if (/\s/.test(c)) i++;
-    else if (two === "--" || (two === "//" && !isDivision(sql, i)) || (c === "#" && isHashComment(sql, i))) {
+    if (/\s/.test(c)) {
+      i++;
+      continue;
+    }
+    const wasAfterExpr = afterExpr;
+    afterExpr = false;
+    if (c === "(") opens.push(/^(as|materialized)$/i.test(prev));
+    else if (c === ")") afterExpr = opens.pop() === false;
+    if (/[A-Za-z_]/.test(c)) prev = /^[\w$]+/.exec(sql.slice(i, i + 64))![0];
+    else if (two !== "--" && two !== "//" && two !== "/*" && c !== "#") prev = c;
+    if (two === "--" || (two === "//" && !isDivision(sql, i, wasAfterExpr)) || (c === "#" && isHashComment(sql, i))) {
       const start = i;
       i = skipTo("\n", i);
       if (withComments) yield { kind: "comment", text: sql.slice(start, i), start, end: i };
