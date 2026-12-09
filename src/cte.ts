@@ -185,8 +185,15 @@ function jinjaTagEnd(sql: string, from: number, close: string): number | undefin
 /** The top-level CTEs. Lenient: stops at the first thing it doesn't understand and keeps what it found. */
 export function parse(sql: string): Parsed {
   const it = tokens(sql);
+  let expr = false;
+  /** Whether a {{ }} expression came just before the token next() last returned. */
+  const afterExpr = () => expr;
   const next = (): Token | undefined => {
-    for (let v = it.next(); !v.done; v = it.next()) if (v.value.kind !== "jinja") return v.value;
+    expr = false;
+    for (let v = it.next(); !v.done; v = it.next()) {
+      if (v.value.kind !== "jinja") return v.value;
+      if (v.value.text.startsWith("{{")) expr = true;
+    }
     return undefined;
   };
   // Skips a balanced parenthesised group whose "(" was just read; returns the offset past its ")".
@@ -207,7 +214,15 @@ export function parse(sql: string): Parsed {
   if (isWord(t, "recursive")) t = next();
   while (t && (t.kind === "word" || t.kind === "quoted")) {
     const name = t;
-    t = next();
+    // A name that a {{ }} expression writes, whole or in part (`{{ status }}_orders` in a {% for %} loop), is not a CTE
+    // as written, so it is left out; the CTEs after it still count.
+    let jinja = isWord(t, "as") && afterExpr();
+    if (!jinja) {
+      jinja = sql.startsWith("}}", name.start - 2);
+      t = next();
+      while (sql.startsWith("{{", name.end) && t?.kind === "word" && !isWord(t, "as")) t = next(); // `pre_{{ x }}_post`
+      jinja ||= sql.startsWith("{{", name.end);
+    }
     if (t?.text === "(") {
       if (skipGroup() === undefined) break; // column list: `name (a, b) as (...)`
       t = next();
@@ -221,7 +236,7 @@ export function parse(sql: string): Parsed {
     const bodyStart = t.start;
     const bodyEnd = skipGroup();
     if (bodyEnd === undefined) break;
-    ctes.push({ name: name.text, start: name.start, end: name.end, bodyStart, bodyEnd });
+    if (!jinja) ctes.push({ name: name.text, start: name.start, end: name.end, bodyStart, bodyEnd });
     t = next();
     if (t?.text !== ",") break;
     t = next();
