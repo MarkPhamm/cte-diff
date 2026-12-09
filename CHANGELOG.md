@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- When more rows differ than `cteDiff.limit`, ⇄ Compare sides no longer calls a changed row **only left** or **only right** because its other version was cut by the limit. Such a row is listed under **No match among these rows**, and the verdict says so. Before, a change to every row's amount could read as "4 changed rows, 2 only left".
 - On DuckDB, ⇄ Compare sides treats `-0.0` and `0.0` in a DOUBLE column as the same value, as SQL does. Before, a row whose only change was a zero's sign, as from `-amount` on a zero, showed as a changed row with `0` on both lines and nothing highlighted.
 - A model that divides after a closing parenthesis with DuckDB's `//`, such as `sum(units) // count(*)` or `(a + b) // c`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, the `//` was read as a comment that ran to the end of the line, and the model showed no CTEs.
 - ▶ Preview shows a row holding a NaN or infinite float, such as `log(0)` or `'nan'::double`, with `NaN`, `Infinity` or `-Infinity` in the cell. Before, dbt-core printed those values in a form the extension couldn't read, so the panel said **dbt failed** and showed the rows as the error. A DuckDB comparison whose differing rows held one failed the same way.

@@ -135,3 +135,21 @@ test("rowsHtml tags boolean and nested cells so a saved JSON can restore them", 
   assert.match(html, /<td>true<\/td>/);
   assert.match(html, /<td data-t="json">/);
 });
+
+test("comparisonHtml cut by the limit doesn't call a row with no partner among the rows shown only left", () => {
+  const c = {
+    counts: { left: 3, right: 3, only_left: 3, only_right: 3 },
+    rows: [
+      { side: "left" as const, row: { order_id: 1, amount: 10 } },
+      { side: "right" as const, row: { order_id: 1, amount: 17 } },
+      { side: "left" as const, row: { order_id: 2, amount: 20 } },
+    ],
+  };
+  const html = comparisonHtml("x", c, 3);
+  assert.match(html, /The sides differ: 1 changed row, 1 left row with no match among these\./);
+  assert.match(html, /No match among these rows, left \(old\): 1\. A row's new version may be past the limit\./);
+  assert.doesNotMatch(html, /only left|Only on the left/);
+  const whole = comparisonHtml("x", { counts: { left: 2, right: 1, only_left: 2, only_right: 1 }, rows: c.rows }, 3);
+  assert.match(whole, /The sides differ: 1 changed row, 1 only left\./, "every differing row is there");
+  assert.match(whole, /Only on the left \(old\): 1/);
+});

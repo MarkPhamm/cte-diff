@@ -113,12 +113,16 @@ export function comparisonHtml(what: string, c: Comparison, limit: number, meta?
   let body = heading(what, stats, meta);
   // Redshift's comparison runs EXCEPT on the rows themselves, which lines columns up by position.
   if (!k) body += `<p class="muted">Row counts unavailable. Columns are matched by position, not by name: a renamed column isn't caught.</p>`;
+  const total = cutFrom(c, limit);
+  const cut = total !== undefined;
   const identical = k ? !k.only_left && !k.only_right : c.rows.length === 0;
   if (identical) {
     const verdict = !k ? "No differing rows." : k.left === k.right ? "Same distinct rows and the same row count. How often each row repeats isn't compared." : "Same distinct rows; the counts differ only by duplicates.";
     body += `<p class="verdict"><span class="good">✓</span> ${verdict}</p>`;
   } else {
-    const parts = [p.pairs.length && plural(p.pairs.length, "changed row"), p.left.length && `${n(p.left.length)} only left`, p.right.length && `${n(p.right.length)} only right`];
+    // A cut result can hold one version of a changed row: its other version may be past the limit, so it isn't "only".
+    const lone = (k: number, side: string) => (cut ? `${plural(k, `${side} row`)} with no match among these` : `${n(k)} only ${side}`);
+    const parts = [p.pairs.length && plural(p.pairs.length, "changed row"), p.left.length && lone(p.left.length, "left"), p.right.length && lone(p.right.length, "right")];
     body += `<p class="verdict"><span class="bad">✗</span> The sides differ${p.pairs.length ? `: ${parts.filter(Boolean).join(", ")}` : ""}.</p>`;
   }
   const lcols = columns(c.rows.filter((r) => r.side === "left").map((r) => r.row));
@@ -128,8 +132,7 @@ export function comparisonHtml(what: string, c: Comparison, limit: number, meta?
   if (lcols.length && rcols.length && (onlyL.length || onlyR.length)) {
     body += `<p class="warn">The columns differ, so every row does. Only left: ${esc(onlyL.join(", ") || "none")}. Only right: ${esc(onlyR.join(", ") || "none")}.</p>`;
   }
-  const total = cutFrom(c, limit);
-  if (total !== undefined) {
+  if (cut) {
     body += `<p class="muted">The first ${n(c.rows.length)}${k ? ` of ${n(total)}` : ""} differing rows; sorting and filtering act on these. Raise <code>cteDiff.limit</code> for more.</p>`;
   }
   if (c.rows.length) {
@@ -146,8 +149,8 @@ export function comparisonHtml(what: string, c: Comparison, limit: number, meta?
         `${plural(p.pairs.length, "changed row")}, matched on ${esc(p.key.join(", "))}: old (−) above new (+)`,
         p.pairs.map(([l, r], i) => row("l", l, r, i) + row("r", r, l, i)).join(""),
       ) +
-        group(`Only on the left (old): ${n(p.left.length)}`, p.left.map((r) => row("l", r)).join("")) +
-        group(`Only on the right (new): ${n(p.right.length)}`, p.right.map((r) => row("r", r)).join("")),
+        group(cut ? `No match among these rows, left (old): ${n(p.left.length)}. A row's new version may be past the limit.` : `Only on the left (old): ${n(p.left.length)}`, p.left.map((r) => row("l", r)).join("")) +
+        group(cut ? `No match among these rows, right (new): ${n(p.right.length)}. A row's old version may be past the limit.` : `Only on the right (new): ${n(p.right.length)}`, p.right.map((r) => row("r", r)).join("")),
       p.key, // pinned, so a wide row still shows which row it is
     );
   }
