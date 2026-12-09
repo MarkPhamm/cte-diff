@@ -652,3 +652,13 @@ test("parse: a Jinja tag ends at its own }} or %}, not at a nested dict's closin
     assert.equal(cteQuery(sql, "orders"), `${head}\nwith orders as (select * from {{ ref('stg_orders') }})\nselect * from orders`);
   }
 });
+
+test("parse leaves out a CTE whose name a Jinja expression writes, and keeps the CTEs after it", () => {
+  const loop = (name: string) =>
+    `with orders as (select * from {{ ref('stg_orders') }}),\n{% for status in ['placed', 'shipped'] %}\n${name} as (select * from orders where status = '{{ status }}'),\n{% endfor %}\nfinal as (select * from placed_orders)\nselect * from final`;
+  for (const name of ["{{ status }}_orders", "orders_{{ status }}", "{{ status }}", "{{- status -}}_orders", "pre_{{ status }}_post"]) {
+    assert.deepEqual(names(loop(name)), ["orders", "final"], name);
+  }
+  // A macro that writes CTEs, then a CTE of the model's own: only the expression touching a name makes it Jinja's.
+  assert.deepEqual(names("with\n{{ my_ctes() }}\nfinal as (select 1)\nselect * from final"), ["final"]);
+});
