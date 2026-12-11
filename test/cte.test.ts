@@ -662,3 +662,26 @@ test("parse leaves out a CTE whose name a Jinja expression writes, and keeps the
   // A macro that writes CTEs, then a CTE of the model's own: only the expression touching a name makes it Jinja's.
   assert.deepEqual(names("with\n{{ my_ctes() }}\nfinal as (select 1)\nselect * from final"), ["final"]);
 });
+
+test("a long model's sidebar and CodeLens take time in step with its length, not its square", () => {
+  // 80 CTEs of 100 columns each, about 8,500 lines, each reading the one before; the right side changes CTE 3.
+  const model = (changed: number) =>
+    "with " +
+    Array.from({ length: 80 }, (_, i) => {
+      const cols = Array.from({ length: 100 }, (_, j) => `        coalesce(a.col_${j}, 'n/a')${i === changed && !j ? " || 'x'" : ""} as col_${j}`).join(",\n");
+      return `c${i} as (\n    select\n${cols}\n    from ${i ? `c${i - 1}` : "{{ ref('stg_orders') }}"} a\n    where a.col_1 is not null\n)`;
+    }).join(",\n\n") +
+    "\nselect * from c79";
+  const [left, right] = [model(-1), model(3)];
+  const start = performance.now();
+  const statuses = compareCtes(left, right);
+  parse(right);
+  nestedCtes(right);
+  subqueries(right);
+  branches(right);
+  const ms = performance.now() - start;
+  assert.equal(statuses.filter((s) => s.status === "changed").length, 1);
+  assert.equal(statuses.filter((s) => s.status === "affected").length, 77);
+  // Re-read once per CTE, subquery and branch, this took over 4 s on a laptop; read once, about 0.5 s (1.1 s on CI).
+  assert.ok(ms < 3000, `took ${Math.round(ms)} ms`);
+});
