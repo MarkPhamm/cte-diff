@@ -410,12 +410,36 @@ interface Positioned {
   depth: number;
 }
 
+/** The last few texts' tokens, by the options they were read with: the sidebar and the CodeLens read ranges of the same
+ * text once per CTE, subquery and branch, and reading it whole each time made a long model slow to redraw. */
+const cached: { sql: string; key: string; toks: Token[] }[] = [];
+
+/** All of `sql`'s tokens, read once for the last few texts. */
+function allTokens(sql: string, withStrings: boolean, withComments: boolean): Token[] {
+  const key = `${withStrings}${withComments}`;
+  let hit = cached.find((c) => c.key === key && c.sql === sql);
+  if (!hit) {
+    hit = { sql, key, toks: [...tokens(sql, withStrings, withComments)] };
+    cached.unshift(hit);
+    cached.length = Math.min(cached.length, 8);
+  }
+  return hit.toks;
+}
+
 /** Tokens in `[start, end)` with their parenthesis depth, the range's own level being 0. */
 function tokensInRange(sql: string, start: number, end: number, withStrings = false, withComments = false): Positioned[] {
   const out: Positioned[] = [];
   let depth = 0;
-  for (const token of tokens(sql, withStrings, withComments)) {
-    if (token.end <= start) continue;
+  const toks = allTokens(sql, withStrings, withComments);
+  // The first token that ends past `start`: tokens are in order and don't overlap.
+  let lo = 0;
+  for (let hi = toks.length; lo < hi; ) {
+    const mid = (lo + hi) >> 1;
+    if (toks[mid].end <= start) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < toks.length; i++) {
+    const token = toks[i];
     if (token.start >= end) break;
     if (token.text === ")") depth--;
     out.push({ token, depth: Math.max(0, depth) });
