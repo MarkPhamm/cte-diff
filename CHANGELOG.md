@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- The results table works from the keyboard. Tab to it, press Up and Down to select a row, and press Enter to open it in full, as a double click does. A value cut off at the column's width can now be read without a mouse, and Cmd/Ctrl-C copies the selected row. Before, a row's full values opened only on a double click, and the full text of a cut-off cell showed only on hover.
 - Long models redraw much faster. The sidebar and the ▶ Preview / ⇄ Compare sides buttons read the file once, not once per CTE, subquery and union branch. On a 5,300-line model, the sidebar's check of a diff after an edit takes about 0.1 s, down from 1.2 s, and its CodeLens about 0.1 s, down from 0.4 s.
 - A `.env` value that uses another variable, such as `KEY_PATH=${KEYS_DIR}/rsa_key.p8` or `${HOME}`, reaches dbt expanded, as `python-dotenv` and `source .env` expand it. `${NAME:-default}` takes the default when `NAME` isn't set. Before, dbt got the text `${KEYS_DIR}/rsa_key.p8`, so a profile that works in the terminal, such as a Snowflake key-pair login, failed in CTE Diff.
 - A CTE whose name a `{% for %}` loop writes, such as `{{ status }}_orders`, is no longer listed in the sidebar or given ▶ Preview as `_orders`. Before, that entry named a CTE that doesn't exist, and its Preview failed with a dbt syntax error. The CTEs after the loop are still listed.

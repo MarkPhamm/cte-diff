@@ -202,9 +202,9 @@ export function pretty(text: string): string {
  * in a column only the old side has), and each group keeps its own rows. The filter box keeps the rows with a cell
  * that contains its text, in the columns shown; a pair stays when either version matches, and a group with no match
  * hides. Columns lists the columns with a box to hide each. A click selects a cell, Shift-click a block, a click on
- * the row number or −/+ a row; Cmd/Ctrl-C copies the selection. The toolbar copies Markdown and saves CSV or JSON
- * through `host`. Columns also pins columns; the first (row number or −/+) always stays. A double click opens the row,
- * or a changed row's two versions, in full; hovering a cut-off value shows it. */
+ * the row number or −/+ a row, as Up and Down do from the keyboard; Cmd/Ctrl-C copies the selection. The toolbar copies Markdown and saves CSV or JSON
+ * through `host`. Columns also pins columns; the first (row number or −/+) always stays. A double click, or Enter on a
+ * selected row, opens the row, or a changed row's two versions, in full; hovering a cut-off value shows it. */
 export function attach(root: Document | ShadowRoot, host: Host): void {
   const table = root.querySelector<HTMLTableElement>(".scroll table");
   if (!table) return;
@@ -367,8 +367,25 @@ export function attach(root: Document | ShadowRoot, host: Host): void {
       select({ rows: [tr], cols: col ? [col] : cols });
     }
   });
+  // From the keyboard: Up and Down select a row, as a click on its number does; Enter opens it, as a double click does.
   scroll.addEventListener("keydown", (e) => {
     if (e.key === "Escape") select();
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      const rows = shownRows();
+      if (!rows.length) return;
+      e.preventDefault();
+      const at = block ? rows.indexOf(block.rows[e.key === "ArrowDown" ? block.rows.length - 1 : 0]) : -1;
+      const tr = rows[at < 0 ? (e.key === "ArrowDown" ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+      anchor = { tr, col: 0 };
+      select({ rows: [tr], cols: shownCols() });
+      tr.scrollIntoView({ block: "nearest" });
+    }
+    if (e.key === "Enter" && block) {
+      const unit = bodies.flatMap((b) => b.units).find((u) => u.includes(block!.rows[0]));
+      if (!unit) return;
+      e.preventDefault();
+      detail(unit);
+    }
   });
   scroll.addEventListener("copy", (e) => {
     if (!block || getSelection()?.toString()) return; // text selected by dragging copies as text
