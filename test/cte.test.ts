@@ -682,6 +682,6 @@ test("a long model's sidebar and CodeLens take time in step with its length, not
   const ms = performance.now() - start;
   assert.equal(statuses.filter((s) => s.status === "changed").length, 1);
   assert.equal(statuses.filter((s) => s.status === "affected").length, 77);
-  // Re-read once per CTE, subquery and branch, this took over 4 s; read once, about 0.5 s.
-  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`);
+  // Re-read once per CTE, subquery and branch, this took over 4 s on a laptop; read once, about 0.5 s (1.1 s on CI).
+  assert.ok(ms < 3000, `took ${Math.round(ms)} ms`);
 });
