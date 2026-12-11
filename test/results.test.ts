@@ -107,7 +107,7 @@ test("comparisonHtml doesn't claim the same rows when only how often rows repeat
 });
 
 test("a table comes with its toolbar; no rows, no toolbar", () => {
-  assert.match(rowsHtml("x", [{ id: 1 }], 100), /<input class="filter" type="search"[^>]*>[\s\S]*Copy Markdown[\s\S]*Save CSV[\s\S]*Save JSON[\s\S]*<div class="scroll" tabindex="0">/);
+  assert.match(rowsHtml("x", [{ id: 1 }], 100), /<input class="filter" type="search"[^>]*>[\s\S]*Copy Markdown[\s\S]*Save CSV[\s\S]*Save JSON[\s\S]*<div class="scroll" tabindex="0" role="region" aria-label="Rows\. Up and Down select a row; Enter opens it in full\.">/);
   assert.doesNotMatch(rowsHtml("x", [], 100), /filter/);
   // Columns lists each column with its cell index; cell 0 is the row number.
   assert.match(rowsHtml("x", [{ id: 1, name: "a" }], 100), /<summary>Columns<\/summary><div class="menu"><label><input type="checkbox" checked value="1">id<\/label><label[^>]*><input type="checkbox" data-pin value="1">pin<\/label><label><input type="checkbox" checked value="2">name<\/label>/);

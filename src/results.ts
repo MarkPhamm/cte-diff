@@ -45,7 +45,7 @@ function table(rows: Row[], cols: string[], first: string, body: string, pins: s
     '<button type="button" data-copy="md" title="The selected cells, or every row shown, as a Markdown table">Copy Markdown</button>' +
     '<button type="button" data-save="csv" title="Every row shown, as a CSV file">Save CSV</button>' +
     '<button type="button" data-save="json" title="Every row shown, as a JSON file">Save JSON</button></div>';
-  return `${tools}<div class="scroll" tabindex="0"><table><thead><tr><th class="${first}"></th>${head}</tr></thead>${body}</table></div>`;
+  return `${tools}<div class="scroll" tabindex="0" role="region" aria-label="Rows. Up and Down select a row; Enter opens it in full."><table><thead><tr><th class="${first}"></th>${head}</tr></thead>${body}</table></div>`;
 }
 
 /** The view's heading: what ran, where and how long it took (`meta`), and the counts under it. */
