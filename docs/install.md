@@ -21,6 +21,6 @@ ext install MarkPhamm.cte-diff
 
 The extension looks for `dbt` in the project's `.venv`, then `~/.local/bin`, then Homebrew, then `PATH`. It runs in the dbt project that holds the open file, or else the one in the workspace. Set [`cteDiff.dbtPath` and `cteDiff.projectDir`](settings.md) to choose them yourself.
 
-If the project has a `.env` file, its variables are loaded before dbt runs, so profiles that read `env_var()` work. Variables already set in the environment take precedence.
+If the project has a `.env` file, its variables are loaded before dbt runs, so profiles that read `env_var()` work. Variables already set in the environment take precedence. A value can use another variable, as in `KEY_PATH=${KEYS_DIR}/rsa_key.p8`, and it expands as `python-dotenv` expands it.
 
 Next: [use it](usage.md).

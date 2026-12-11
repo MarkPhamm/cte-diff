@@ -29,8 +29,9 @@ export function findDbt(setting: string, dirs: string[], platform = process.plat
 }
 
 /** KEY=VALUE lines of a .env file (`export `, quotes and # comments allowed). dbt projects often keep profile
- * values there, and VS Code doesn't load it. */
-export function parseEnv(text: string): Record<string, string> {
+ * values there, and VS Code doesn't load it. As python-dotenv's load_dotenv does, `${NAME}` and `${NAME:-default}`
+ * expand to `environ`'s value, else one set earlier in the file, else the default or nothing. */
+export function parseEnv(text: string, environ: Record<string, string | undefined> = process.env): Record<string, string> {
   const env: Record<string, string> = {};
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -57,7 +58,7 @@ export function parseEnv(text: string): Record<string, string> {
       v = close < 0 ? q + body : body.slice(0, close);
       if (close >= 0 && q === '"') v = v.replace(/\\(["\\])/g, "$1");
     } else v = v.replace(/\s+#.*$/, "");
-    env[m[1]] = v;
+    env[m[1]] = v.replace(/\$\{([^}:]*)(?::-([^}]*))?\}/g, (_, name: string, fallback?: string) => environ[name] ?? env[name] ?? fallback ?? "");
   }
   return env;
 }

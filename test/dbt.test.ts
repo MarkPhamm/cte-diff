@@ -125,3 +125,33 @@ SINGLE='keep \\ as is'
   assert.equal(env.NEXT, "after");
   assert.equal(env.SINGLE, "keep \\ as is");
 });
+
+test("parseEnv expands ${NAME} and ${NAME:-default} as python-dotenv does, the environment's value first", () => {
+  const env = parseEnv(
+    `BASE=/opt/keys
+KEY_PATH=\${BASE}/rsa_key.p8
+QUOTED="\${BASE}/q.p8" # key
+SINGLE='\${BASE}/s.p8'
+HOMEY=\${HOME_DIR}/.ssh/k
+DEF=\${NOPE:-fallback}
+SET_EMPTY=
+KEPT=\${SET_EMPTY:-unused}
+LATER=\${AFTER}
+AFTER=1
+BARE=$BASE/x`,
+    { HOME_DIR: "/home/me", BASE: "/from/vscode" },
+  );
+  assert.deepEqual(env, {
+    BASE: "/opt/keys",
+    KEY_PATH: "/from/vscode/rsa_key.p8",
+    QUOTED: "/from/vscode/q.p8",
+    SINGLE: "/from/vscode/s.p8",
+    HOMEY: "/home/me/.ssh/k",
+    DEF: "fallback",
+    SET_EMPTY: "",
+    KEPT: "",
+    LATER: "",
+    AFTER: "1",
+    BARE: "$BASE/x",
+  });
+});
