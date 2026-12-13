@@ -306,11 +306,16 @@ export function cteQuery(sql: string, name?: string, path: string[] = []): strin
   for (const t of tokens(sql.slice(0, parse(sql).withStart))) if (t.text === "(") wraps++;
   // `{% call %}` and `{% filter %}` pass their body on whole (to a macro's caller(), to a filter), so the SELECT goes
   // inside the innermost one, and only the blocks opened within it close first.
+  const { inner, outer } = closersAround(kept);
+  return `${kept}${endTags(inner)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}${endTags(outer)}`;
+}
+
+/** The Jinja blocks `kept` leaves open, innermost first, split at the innermost `{% call %}` or `{% filter %}`: those
+ * pass their body on whole, so a query added after `kept` goes inside them, after `inner` closes and before `outer`. */
+function closersAround(kept: string): { inner: string[]; outer: string[] } {
   const open = openBlocks(kept);
   const cut = open.findIndex((tag) => tag === "call" || tag === "filter");
-  const inner = cut < 0 ? open : open.slice(0, cut);
-  const outer = cut < 0 ? [] : open.slice(cut);
-  return `${kept}${endTags(inner)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}${endTags(outer)}`;
+  return { inner: cut < 0 ? open : open.slice(0, cut), outer: cut < 0 ? [] : open.slice(cut) };
 }
 
 /** `sql` trimmed, without the `;` that ends it and any comments after that: the query goes inside other SQL. */
@@ -336,20 +341,51 @@ export function jinjaClosers(sql: string): string {
 /** The end tags for Jinja blocks, given innermost first. */
 const endTags = (open: string[]) => open.map((tag) => `\n{% end${tag} %}`).join("");
 
+/** What a Jinja tag does to block nesting: opens a block, continues one (`else`, `elif`), or ends one. */
+function blockTag(t: Token): { tag: string; role: "open" | "mid" | "end" } | undefined {
+  if (t.kind !== "jinja" || t.block || !t.text.startsWith("{%")) return undefined;
+  const m = /^{%[-+]?\s*(\w+)([^]*?)[-+]?%}$/.exec(t.text);
+  if (!m) return undefined;
+  const [, tag, rest] = m;
+  if (tag.startsWith("end")) return { tag: tag.slice(3), role: "end" };
+  if (tag === "else" || tag === "elif") return { tag, role: "mid" };
+  if (JINJA_BLOCKS.has(tag) && !(tag === "set" && rest.includes("="))) return { tag, role: "open" };
+  return undefined;
+}
+
 /** The Jinja blocks `sql` leaves open, innermost first. */
 function openBlocks(sql: string): string[] {
   const open: string[] = [];
   for (const t of tokens(sql)) {
-    if (t.kind !== "jinja" || t.block || !t.text.startsWith("{%")) continue;
-    const m = /^{%[-+]?\s*(\w+)([^]*?)[-+]?%}$/.exec(t.text);
-    if (!m) continue;
-    const [, tag, rest] = m;
-    if (tag.startsWith("end")) {
-      const i = open.lastIndexOf(tag.slice(3));
+    const b = blockTag(t);
+    if (b?.role === "end") {
+      const i = open.lastIndexOf(b.tag);
       if (i >= 0) open.length = i;
-    } else if (JINJA_BLOCKS.has(tag) && !(tag === "set" && rest.includes("="))) open.push(tag);
+    } else if (b?.role === "open") open.push(b.tag);
   }
   return open.reverse();
+}
+
+/** `last`, less the Jinja tags at the end of `toks[first..last]` that belong to a block reaching outside that range:
+ * the `{% if %}` before a UNION's optional branch, or the `{% endif %}` after it. */
+function withoutOuterTags(toks: Positioned[], first: number, last: number): number {
+  const open: { at: number; tag: string }[] = [];
+  const stray = new Set<number>();
+  for (let i = first; i <= last; i++) {
+    const b = blockTag(toks[i].token);
+    if (!b) continue;
+    if (b.role === "open") open.push({ at: i, tag: b.tag });
+    else if (b.role === "mid") {
+      if (!open.length) stray.add(i);
+    } else {
+      const j = open.map((o) => o.tag).lastIndexOf(b.tag);
+      if (j < 0) stray.add(i);
+      else open.length = j;
+    }
+  }
+  for (const o of open) stray.add(o.at);
+  while (last > first && stray.has(last)) last--;
+  return last;
 }
 
 /** A name as the warehouse resolves it: a double-quoted name exactly; BigQuery's backticks dropped from a single
@@ -756,7 +792,11 @@ function blockQuery(sql: string, subs: Subquery[], sub: Subquery): string {
   const target = blocks.findIndex((b) => b.start === sub.open + 1 && b.end === sub.close);
   const outer = outerFromItems(sql, sub, blocks);
   const query = outer.length ? addFrom(inner, outer.join(",\n    ")) : inner;
-  return `${previewPrefix(sql, ctes, sub.cte, blocks, target)}${query}`.trim();
+  // The CTEs kept before it can sit in a Jinja block, such as `{% if %}` around an optional CTE: it closes before the query.
+  const prefix = previewPrefix(sql, ctes, sub.cte, blocks, target);
+  const around = closersAround(prefix);
+  const head = around.inner.length ? `${prefix.trimEnd()}${endTags(around.inner)}\n` : prefix;
+  return `${head}${query}${jinjaClosers(query)}${endTags(around.outer)}`.trim();
 }
 
 /** The query that previews the subquery at `at`, with the outer FROM relations it reads so correlation resolves. */
@@ -821,6 +861,7 @@ export function branches(sql: string): Branch[] {
     }
     for (const p of parts) {
       if (toks[p.first].token.text === "(") continue;
+      p.last = withoutOuterTags(toks, p.first, p.last);
       const start = toks[p.first].token.start;
       const end = toks[p.last].token.end;
       let cte = -1;
