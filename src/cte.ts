@@ -931,19 +931,20 @@ export function compareCtes(left: string, right: string): CteStatus[] {
     for (let i = 0; i < toks.length; i++) if (isWord(toks[i].token, "from")) parseFromList(toks, i + 1, toks[i].depth, right, items);
     return new Set(items.flatMap((item) => (item.table ? [norm(item.table)] : [])));
   };
-  // Each `{% set %}` before the WITH, by name; a name set differently on the two sides makes whatever uses it affected.
-  const sets = (sql: string, withStart: number) => {
-    const head = sql.slice(0, Math.max(0, withStart));
+  // Each `{% set %}`, by name, before the WITH or between its CTEs: Jinja applies it wherever it sits. A name set
+  // differently on the two sides makes whatever uses it affected. A name set twice keeps both, in order.
+  const sets = (sql: string) => {
     const out = new Map<string, string>();
-    for (const m of head.matchAll(/{%-?\s*set\s+(\w+)\s*(=)?/g)) {
+    for (const m of sql.matchAll(/{%-?\s*set\s+(\w+)\s*(=)?/g)) {
       // `{% set x = ... %}` ends at its own tag; a block `{% set x %}...{% endset %}` at its endset.
-      const end = m[2] ? head.indexOf("%}", m.index) : head.slice(m.index).search(/{%-?\s*endset\s*-?%}/) + m.index;
-      out.set(m[1], text(head, m.index, end < m.index ? head.length : end));
+      const end = m[2] ? sql.indexOf("%}", m.index) : sql.slice(m.index).search(/{%-?\s*endset\s*-?%}/) + m.index;
+      const def = text(sql, m.index, end < m.index ? sql.length : end);
+      out.set(m[1], out.has(m[1]) ? `${out.get(m[1])}\n${def}` : def);
     }
     return out;
   };
-  const ls = sets(left, lp.withStart);
-  const rs = sets(right, rp.withStart);
+  const ls = sets(left);
+  const rs = sets(right);
   const names = [...new Set([...ls.keys(), ...rs.keys()])];
   const vars = names.filter((v) => ls.get(v) !== rs.get(v));
   // Whether Jinja code names variable `v` outside its string literals: `'region'` is a string, not a read of `region`.
