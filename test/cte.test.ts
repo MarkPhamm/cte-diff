@@ -704,3 +704,17 @@ test("a subquery or branch after a CTE in a {% if %} block closes the block befo
   const [, second] = branches(sql);
   assert.equal(branchQuery(sql, second.start), "with a as (select 1 as x),\n{% if true %}\nb as (select * from a)\n{% endif %}\nselect 2");
 });
+
+test("compareCtes: a {% set %} between CTEs that changed marks what uses it affected", () => {
+  const sql = (v: number) => `with a as (select 0),\n{% set v = ${v} %}\nb as (select {{ v }} as x), c as (select 1)\nselect * from b`;
+  assert.deepEqual(compareCtes(sql(1), sql(2)), [
+    { name: "a", status: "same" },
+    { name: "b", status: "affected" },
+    { name: "c", status: "same" },
+    { status: "affected" },
+  ]);
+  assert.deepEqual(compareCtes(sql(1), sql(1)).map((s) => s.status), ["same", "same", "same", "same"]);
+  // Set in one CTE, used in another: the one that sets it changed, the one that uses it is affected.
+  const inBody = (v: number) => `with a as ({% set v = ${v} %}select 0), b as (select {{ v }} as x)\nselect * from b`;
+  assert.deepEqual(compareCtes(inBody(1), inBody(2)).map((s) => s.status), ["changed", "affected", "affected"]);
+});
