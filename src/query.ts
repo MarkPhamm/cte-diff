@@ -35,19 +35,20 @@ export const forAdapter = (sql: string, type: string): string => {
 /** The warehouse a dbt error names when a comparison has no SQL for it; undefined for any other error. */
 export const unsupported = (error: string) => error.match(new RegExp(`${UNSUPPORTED} (\\w+)`))?.[1];
 
-/** A row of `__t` as JSON text. Snowflake's OBJECT keeps keys sorted; DuckDB's struct keeps column order, so its keys
+/** A row of `__cte_diff_t` as JSON text. Snowflake's OBJECT keeps keys sorted; DuckDB's struct keeps column order, so its keys
  * are sorted by hand, through json_each, which reads every decimal back as a double: a value it reads as one takes the
- * column's own text instead (`__v`, the row cast to text), so decimals past a double's 17 digits still differ (decimals
+ * column's own text instead (`__cte_diff_v`, the row cast to text), so decimals past a double's 17 digits still differ (decimals
  * nested in a struct or list still round), less trailing zeros, so `1.10` and `1.1` match, and less a zero's sign, so `-0.0`
- * and `0.0` match as they do in SQL. BigQuery turns the row itself (its FROM alias `__t`, a STRUCT) into JSON with TO_JSON_STRING,
+ * and `0.0` match as they do in SQL. BigQuery turns the row itself (its FROM alias `__cte_diff_t`, a STRUCT) into JSON with TO_JSON_STRING,
  * which keeps the STRUCT's field order (TO_JSON would sort the keys), so a reordered column list reads as a
- * difference there. */
+ * difference there. The aliases carry the extension's prefix: a model's own column named like one would be read in its
+ * place, as the row. */
 const rowJson: Record<Exclude<Adapter, "redshift">, string> = {
-  bigquery: "TO_JSON_STRING(__t)",
+  bigquery: "TO_JSON_STRING(__cte_diff_t)",
   duckdb:
     "(select '{' || string_agg(to_json(o.key) || ':' || case when o.type = 'DOUBLE' and regexp_full_match(v.value ->> '$', '-?[0-9]+(\\.[0-9]+)?') " +
-    "then regexp_replace(regexp_replace(v.value ->> '$', '(\\.[0-9]*[1-9])0+$|\\.0+$', '\\1'), '^-0$', '0') else o.value end, ',' order by o.key) || '}' from json_each(to_json(__t)) o " +
-    "join json_each((select to_json(__v) from (select COLUMNS(*)::varchar from (select unnest(__t))) __v)) v on o.key = v.key)",
+    "then regexp_replace(regexp_replace(v.value ->> '$', '(\\.[0-9]*[1-9])0+$|\\.0+$', '\\1'), '^-0$', '0') else o.value end, ',' order by o.key) || '}' from json_each(to_json(__cte_diff_t)) o " +
+    "join json_each((select to_json(__cte_diff_v) from (select COLUMNS(*)::varchar from (select unnest(__cte_diff_t))) __cte_diff_v)) v on o.key = v.key)",
   snowflake: "to_json(object_construct_keep_null(*))",
 };
 
@@ -69,10 +70,10 @@ const exceptOp: Record<Exclude<Adapter, "redshift">, string> = { bigquery: "exce
  * so duplicate rows count once; key-based matching would catch duplicates. */
 const jsonCompare = (left: string, right: string, a: Exclude<Adapter, "redshift">) => `with __l as (select ${rowJson[a]} as __row from (
 ${left}
-) AS __t),
+) AS __cte_diff_t),
 __r as (select ${rowJson[a]} as __row from (
 ${right}
-) AS __t),
+) AS __cte_diff_t),
 __only_l as (select __row from __l ${exceptOp[a]} select __row from __r),
 __only_r as (select __row from __r ${exceptOp[a]} select __row from __l)
 select * from (

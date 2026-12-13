@@ -4,7 +4,7 @@ import { compareQuery, cutFrom, dbtError, forAdapter, limitComparison, pairRows,
 
 test("compareQuery wraps each side and diffs both ways", () => {
   const q = compareQuery("with a as (select 1 x) select * from a -- trailing comment", "select 2 x");
-  assert.match(forAdapter(q, "duckdb"), /select \* from a -- trailing comment\n\) AS __t\)/, "a trailing comment can't swallow the closing parens");
+  assert.match(forAdapter(q, "duckdb"), /select \* from a -- trailing comment\n\) AS __cte_diff_t\)/, "a trailing comment can't swallow the closing parens");
   assert.match(q, /__only_l as \(select __row from __l except select __row from __r\)/);
   assert.match(q, /__only_r as \(select __row from __r except select __row from __l\)/);
 });
@@ -19,10 +19,10 @@ test("compareQuery picks each adapter's SQL", () => {
   assert.match(snowflake, /to_json\(object_construct_keep_null\(\*\)\)/);
   assert.match(snowflake, /to_json\(object_construct\(/);
   assert.doesNotMatch(snowflake, /json_each|json_object/);
-  assert.match(duckdb, /json_each\(to_json\(__t\)\)/);
+  assert.match(duckdb, /json_each\(to_json\(__cte_diff_t\)\)/);
   assert.match(duckdb, /to_json\(json_object\(/);
   assert.doesNotMatch(duckdb, /object_construct/);
-  assert.match(bigquery, /TO_JSON_STRING\(__t\)/);
+  assert.match(bigquery, /TO_JSON_STRING\(__cte_diff_t\)/);
   assert.match(bigquery, /TO_JSON_STRING\(STRUCT\(\(select count\(\*\) from __l\) AS `left`.*\)\)/);
   assert.match(bigquery, /except distinct/);
   assert.doesNotMatch(bigquery, /object_construct|json_each|::varchar/);
@@ -159,7 +159,7 @@ test("readComparison keeps a number's own digits when a double would round them"
 
 test("compareQuery's DuckDB rows take a decimal's text, not json_each's double", () => {
   const duckdb = forAdapter(compareQuery("select 1 x", "select 2 x"), "duckdb");
-  assert.match(duckdb, /select COLUMNS\(\*\)::varchar from \(select unnest\(__t\)\)/);
+  assert.match(duckdb, /select COLUMNS\(\*\)::varchar from \(select unnest\(__cte_diff_t\)\)/);
   assert.match(duckdb, /when o\.type = 'DOUBLE' and regexp_full_match\(v\.value ->> '\$', '-\?\[0-9\]\+\(\\\.\[0-9\]\+\)\?'\) then regexp_replace\(regexp_replace\(v\.value ->> '\$'/);
   // Trailing zeros dropped, so `1.10` and `1.1` match; run on DuckDB, `select 1.10 a, -2.50 b, 0.00 c` against `select 1.1, -2.5, 0` gives no differing rows.
   assert.ok(duckdb.includes("regexp_replace(v.value ->> '$', '(\\.[0-9]*[1-9])0+$|\\.0+$', '\\1')"));
@@ -247,4 +247,9 @@ test("limitComparison keeps limit differing rows, whether or not the result has 
   assert.equal(cutFrom(limitComparison({ counts, rows: rows(3) }, 1), 1), 3);
   assert.equal(limitComparison({ rows: rows(2) }, 1).rows.length, 1, "Redshift: the extra row is dropped");
   assert.equal(limitComparison({ counts, rows: rows(2) }, 100).rows.length, 2);
+});
+
+test("the row's aliases in a JSON comparison can't be a model's own short column names", () => {
+  const q = compareQuery("select 1 as id", "select 2 as id");
+  for (const a of ["duckdb", "bigquery"]) assert.doesNotMatch(forAdapter(q, a), /\b__[tv]\b/, a);
 });
