@@ -685,3 +685,22 @@ test("a long model's sidebar and CodeLens take time in step with its length, not
   // Re-read once per CTE, subquery and branch, this took over 4 s on a laptop; read once, about 0.5 s (1.1 s on CI).
   assert.ok(ms < 3000, `took ${Math.round(ms)} ms`);
 });
+
+test("a branch of a UNION in a {% if %} block previews without half of the block", () => {
+  const sql = "select a from t where k = 1\n{% if var('more', true) %}\nunion all\nselect a from u where k = 2\n{% endif %}";
+  const [a, b] = branches(sql);
+  assert.equal(branchQuery(sql, a.start), "select a from t where k = 1");
+  assert.equal(branchQuery(sql, b.start), "select a from u where k = 2");
+  const inCte = "with p as (\n  select a from t\n  {%- if x %}\n  union all\n  select a from u\n  {% else %}\n  union all\n  select a from v\n  {% endif -%}\n)\nselect * from p";
+  assert.deepEqual(branches(inCte).map((x) => inCte.slice(x.start, x.end)), ["select a from t", "select a from u", "select a from v"]);
+  const whole = "select a from t union all select a from u {% if x %} where k = 1 {% endif %}";
+  assert.equal(branchQuery(whole, branches(whole)[1].start), "select a from u {% if x %} where k = 1 {% endif %}", "a block within the branch stays whole");
+});
+
+test("a subquery or branch after a CTE in a {% if %} block closes the block before its query", () => {
+  const sql = "with a as (select 1 as x),\n{% if true %}\nb as (select * from a),\n{% endif %}\nc as (select x from (select * from a) s union all select 2)\nselect * from c";
+  const [sub] = subqueries(sql);
+  assert.equal(subqueryQuery(sql, sub.start), "with a as (select 1 as x),\n{% if true %}\nb as (select * from a)\n{% endif %}\nselect * from a");
+  const [, second] = branches(sql);
+  assert.equal(branchQuery(sql, second.start), "with a as (select 1 as x),\n{% if true %}\nb as (select * from a)\n{% endif %}\nselect 2");
+});
