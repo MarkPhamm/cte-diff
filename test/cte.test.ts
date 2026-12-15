@@ -77,6 +77,27 @@ test("the whole query drops a final semicolon followed by comments", () => {
   assert.equal(cteQuery(`${q} where x = ';'`), `${q} where x = ';'`, "a ; inside a string isn't either");
 });
 
+test("a whole query with its own limit goes in a subquery, so dbt show's limit can follow it", () => {
+  const ctes = "with a as (select 1 as x)";
+  assert.equal(cteQuery(`${ctes}\nselect * from a order by x limit 2`), `${ctes}\nselect * from (\nselect * from a order by x limit 2\n) as __cte_diff_preview`);
+  const dev = "select * from a\n{% if target.name == 'dev' %} limit 100 {% endif %}";
+  assert.equal(cteQuery(`${ctes}\n${dev};`), `${ctes}\nselect * from (\n${dev}\n) as __cte_diff_preview`);
+  assert.equal(cteQuery("select * from t offset 5 fetch first 3 rows only"), "select * from (\nselect * from t offset 5 fetch first 3 rows only\n) as __cte_diff_preview");
+  // A limit inside a CTE or a subquery is that one's; a comment or a string isn't a limit.
+  for (const q of [`with a as (select 1 as x limit 1)\nselect * from a`, "select * from (select 1 as x limit 1) t", "select 1 as x -- limit 5", "select 'limit 5' as x"])
+    assert.equal(cteQuery(q), q);
+  // A query in parentheses, or one a Jinja block wraps from before its CTEs, stays as it is.
+  for (const q of [`(${ctes}\nselect * from a limit 2)`, `{% call emit() %}${ctes}\nselect * from a limit 2{% endcall %}`]) assert.equal(cteQuery(q), q);
+  // A CTE's preview selects from it after the CTEs, so its query needs nothing.
+  assert.equal(cteQuery(`${ctes}\nselect * from a limit 2`, "a"), `${ctes}\nselect * from a`);
+});
+
+test("a subquery with its own limit goes in a subquery, so dbt show's limit can follow it", () => {
+  const sql = "select * from orders where id = (select max(order_id) from payments order by 1 limit 1)";
+  const [sub] = subqueries(sql);
+  assert.equal(subqueryQuery(sql, sub.start), "select * from (\nselect max(order_id) from payments order by 1 limit 1\n) as __cte_diff_preview");
+});
+
 test("dbt Jinja before the WITH is kept, and Jinja inside is skipped", () => {
   const sql = `{{ config(materialized='table', tags=['a)']) }}
 {% set cols = ["a", "b"] %}

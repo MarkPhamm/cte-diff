@@ -292,7 +292,7 @@ export const cteLabel = (name: string, path: string[] = []) => [...path, name].j
  * nested in others' WITHs (`path`, outermost first) keeps that nesting: each holder selects the CTE inside it, so names
  * resolve as they do in the model. */
 export function cteQuery(sql: string, name?: string, path: string[] = []): string {
-  if (name === undefined) return withoutFinalSemicolon(sql);
+  if (name === undefined) return ownLimitWrapped(withoutFinalSemicolon(sql));
   const found = findCte(sql, name, path);
   if (!found) throw new Error(`No CTE named ${cteLabel(name, path)}`);
   // shortcut: a holder with a column list, `h (a, b) as (...)`, renames the inner CTE's columns or fails on a count
@@ -316,6 +316,25 @@ function closersAround(kept: string): { inner: string[]; outer: string[] } {
   const open = openBlocks(kept);
   const cut = open.findIndex((tag) => tag === "call" || tag === "filter");
   return { inner: cut < 0 ? open : open.slice(0, cut), outer: cut < 0 ? [] : open.slice(cut) };
+}
+
+/** Words that give a query a row limit of its own: `limit 10`, `offset 5`, `fetch first 3 rows only`. */
+const ROW_LIMIT = new Set(["limit", "offset", "fetch"]);
+
+/** `query` ready for dbt show, which writes `limit <n>` after the query it previews (dbt-core's `get_limit_sql`): when
+ * the query's last SELECT has a row limit of its own, as in `{% if target.name == 'dev' %} limit 100 {% endif %}`, that
+ * SELECT goes in `select * from (...)`, so the two limits don't meet. The CTEs before it stay outside. Left as it is
+ * when a Jinja block or a parenthesis spans the cut. */
+function ownLimitWrapped(query: string): string {
+  const { ctes } = parse(query);
+  const from = ctes.at(-1)?.bodyEnd ?? 0;
+  const head = query.slice(0, from);
+  const toks = tokensInRange(query, from, query.length);
+  let open = 0;
+  for (const { token } of toks) if ((open += token.text === "(" ? 1 : token.text === ")" ? -1 : 0) < 0) return query;
+  if (openBlocks(head).length || openBlocks(query).length) return query;
+  if (!toks.some(({ token, depth }) => depth === 0 && token.kind === "word" && ROW_LIMIT.has(token.text.toLowerCase()))) return query;
+  return `${head}${head ? "\n" : ""}select * from (\n${query.slice(from).trim()}\n) as __cte_diff_preview`;
 }
 
 /** `sql` trimmed, without the `;` that ends it and any comments after that: the query goes inside other SQL. */
@@ -791,7 +810,7 @@ function blockQuery(sql: string, subs: Subquery[], sub: Subquery): string {
   const blocks = queryBlocks(sql, subs);
   const target = blocks.findIndex((b) => b.start === sub.open + 1 && b.end === sub.close);
   const outer = outerFromItems(sql, sub, blocks);
-  const query = outer.length ? addFrom(inner, outer.join(",\n    ")) : inner;
+  const query = ownLimitWrapped(outer.length ? addFrom(inner, outer.join(",\n    ")) : inner);
   // The CTEs kept before it can sit in a Jinja block, such as `{% if %}` around an optional CTE: it closes before the query.
   const prefix = previewPrefix(sql, ctes, sub.cte, blocks, target);
   const around = closersAround(prefix);
