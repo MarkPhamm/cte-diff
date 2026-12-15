@@ -292,7 +292,7 @@ export const cteLabel = (name: string, path: string[] = []) => [...path, name].j
  * nested in others' WITHs (`path`, outermost first) keeps that nesting: each holder selects the CTE inside it, so names
  * resolve as they do in the model. */
 export function cteQuery(sql: string, name?: string, path: string[] = []): string {
-  if (name === undefined) return ownLimitWrapped(withoutFinalSemicolon(sql));
+  if (name === undefined) return withoutSnapshotTags(ownLimitWrapped(withoutFinalSemicolon(sql))).trim();
   const found = findCte(sql, name, path);
   if (!found) throw new Error(`No CTE named ${cteLabel(name, path)}`);
   // shortcut: a holder with a column list, `h (a, b) as (...)`, renames the inner CTE's columns or fails on a count
@@ -307,7 +307,7 @@ export function cteQuery(sql: string, name?: string, path: string[] = []): strin
   // `{% call %}` and `{% filter %}` pass their body on whole (to a macro's caller(), to a filter), so the SELECT goes
   // inside the innermost one, and only the blocks opened within it close first.
   const { inner, outer } = closersAround(kept);
-  return `${kept}${endTags(inner)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}${endTags(outer)}`;
+  return withoutSnapshotTags(`${kept}${endTags(inner)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}${endTags(outer)}`);
 }
 
 /** The Jinja blocks `kept` leaves open, innermost first, split at the innermost `{% call %}` or `{% filter %}`: those
@@ -316,6 +316,19 @@ function closersAround(kept: string): { inner: string[]; outer: string[] } {
   const open = openBlocks(kept);
   const cut = open.findIndex((tag) => tag === "call" || tag === "filter");
   return { inner: cut < 0 ? open : open.slice(0, cut), outer: cut < 0 ? [] : open.slice(cut) };
+}
+
+/** `query` without a snapshot file's `{% snapshot name %}` and `{% endsnapshot %}` tags, which `dbt show --inline`
+ * rejects ("Error parsing inline query"): the query inside the block is what the snapshot selects. */
+function withoutSnapshotTags(query: string): string {
+  let out = "";
+  let from = 0;
+  for (const t of tokens(query)) {
+    if (t.kind !== "jinja" || !/^{%[-+]?\s*(?:end)?snapshot\b/.test(t.text)) continue;
+    out += query.slice(from, t.start);
+    from = t.end;
+  }
+  return out + query.slice(from);
 }
 
 /** Words that give a query a row limit of its own: `limit 10`, `offset 5`, `fetch first 3 rows only`. */
@@ -815,7 +828,7 @@ function blockQuery(sql: string, subs: Subquery[], sub: Subquery): string {
   const prefix = previewPrefix(sql, ctes, sub.cte, blocks, target);
   const around = closersAround(prefix);
   const head = around.inner.length ? `${prefix.trimEnd()}${endTags(around.inner)}\n` : prefix;
-  return `${head}${query}${jinjaClosers(query)}${endTags(around.outer)}`.trim();
+  return withoutSnapshotTags(`${head}${query}${jinjaClosers(query)}${endTags(around.outer)}`).trim();
 }
 
 /** The query that previews the subquery at `at`, with the outer FROM relations it reads so correlation resolves. */

@@ -98,6 +98,17 @@ test("a subquery with its own limit goes in a subquery, so dbt show's limit can 
   assert.equal(subqueryQuery(sql, sub.start), "select * from (\nselect max(order_id) from payments order by 1 limit 1\n) as __cte_diff_preview");
 });
 
+test("a snapshot file previews the query inside its {% snapshot %} block, without the block's tags", () => {
+  const body = "{{ config(unique_key='id', strategy='check', check_cols='all') }}\nwith src as (select * from {{ ref('orders') }})\nselect * from src where x in (select id from t)";
+  const sql = `{% snapshot orders_snapshot %}\n${body}\n{%- endsnapshot %}\n`;
+  assert.deepEqual(names(sql), ["src"]);
+  assert.equal(cteQuery(sql), `\n${body}\n`.trim());
+  assert.equal(cteQuery(sql, "src"), "\n{{ config(unique_key='id', strategy='check', check_cols='all') }}\nwith src as (select * from {{ ref('orders') }})\nselect * from src");
+  const [sub] = subqueries(sql);
+  assert.ok(!/snapshot/.test(subqueryQuery(sql, sub.start)));
+  assert.equal(cteQuery("select '{% snapshot %}' as x"), "select '{% snapshot %}' as x", "a tag in a string stays");
+});
+
 test("dbt Jinja before the WITH is kept, and Jinja inside is skipped", () => {
   const sql = `{{ config(materialized='table', tags=['a)']) }}
 {% set cols = ["a", "b"] %}
