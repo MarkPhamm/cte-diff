@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- ▶ Preview query and ▶ Preview subquery work on a query that ends in its own `limit`, `offset` or `fetch first`, such as a model that ends in `{% if target.name == 'dev' %} limit 100 {% endif %}`. Before, `dbt show` added its own `limit` after the query's, and dbt failed with a syntax error at "limit".
 - On DuckDB, ⇄ Compare sides finds the differences in a model with a column named `__v`, and runs on one with a column named `__t`. Before, a `__v` column made every row read as the same, so the panel said the sides matched when they didn't, and a `__t` column made the comparison fail with a binder error.
 - A `{% set %}` between two CTEs whose value changes marks the CTEs that use it **reads a changed CTE**, as one above the `with` already did. Before, the sidebar said **No CTE changed**, although those CTEs' rows changed.
 - ▶ Preview branch works on a UNION whose branch sits in a `{% if %}` block, such as `{% if var('with_refunds') %} union all select ... {% endif %}`. ▶ Preview subquery and ▶ Preview branch also work in a CTE that comes after one wrapped in `{% if %}`. Before, the query sent to dbt held half of the Jinja block, and dbt failed with "Error parsing inline query".
