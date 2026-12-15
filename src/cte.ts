@@ -318,6 +318,31 @@ function closersAround(kept: string): { inner: string[]; outer: string[] } {
   return { inner: cut < 0 ? open : open.slice(0, cut), outer: cut < 0 ? [] : open.slice(cut) };
 }
 
+/** The model `sql` is, as `{{ this }}` names it in a run: a snapshot file's `{% snapshot name %}`, else the file's name
+ * without `.sql`. Undefined for SQL in no file, such as a pasted query. */
+export function modelName(sql: string, file?: string): string | undefined {
+  for (const t of tokens(sql)) {
+    const m = t.kind === "jinja" ? /^{%[-+]?\s*snapshot\s+(\w+)/.exec(t.text) : null;
+    if (m) return m[1];
+  }
+  return file?.replace(/\.sql$/i, "") || undefined;
+}
+
+/** `query` with each `{{ this }}` read as `{{ ref('<model>') }}`. In `dbt show --inline`, `this` is the inline query,
+ * which no table holds, so an incremental model's `(select max(updated_at) from {{ this }})` failed; in a run it is the
+ * model's own relation, which `ref()` names. Unchanged without a model. */
+export function thisAsRef(query: string, model?: string): string {
+  if (!model) return query;
+  let out = "";
+  let from = 0;
+  for (const t of tokens(query)) {
+    if (t.kind !== "jinja" || !/^{{[-+]?\s*this\s*[-+]?}}$/.test(t.text)) continue;
+    out += `${query.slice(from, t.start)}{{ ref('${model}') }}`;
+    from = t.end;
+  }
+  return out + query.slice(from);
+}
+
 /** `query` without a snapshot file's `{% snapshot name %}` and `{% endsnapshot %}` tags, which `dbt show --inline`
  * rejects ("Error parsing inline query"): the query inside the block is what the snapshot selects. */
 function withoutSnapshotTags(query: string): string {

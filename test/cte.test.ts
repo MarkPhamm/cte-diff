@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { branches, branchQuery, compareCtes, cteQuery, jinjaClosers, nestedCtes, parse, subqueries, subqueryQuery } from "../src/cte.ts";
+import { branches, branchQuery, compareCtes, cteQuery, jinjaClosers, modelName, nestedCtes, parse, subqueries, subqueryQuery, thisAsRef } from "../src/cte.ts";
 
 const names = (sql: string) => parse(sql).ctes.map((c) => c.name);
 
@@ -107,6 +107,17 @@ test("a snapshot file previews the query inside its {% snapshot %} block, withou
   const [sub] = subqueries(sql);
   assert.ok(!/snapshot/.test(subqueryQuery(sql, sub.start)));
   assert.equal(cteQuery("select '{% snapshot %}' as x"), "select '{% snapshot %}' as x", "a tag in a string stays");
+});
+
+test("{{ this }} reads as a ref() to the model, as it names the model's relation in a run", () => {
+  const sql = "select * from {{ ref('stg_orders') }}\n{% if is_incremental() %}\nwhere order_id > (select max(order_id) from {{ this }})\n{% endif %}";
+  const [sub] = subqueries(sql);
+  assert.equal(thisAsRef(subqueryQuery(sql, sub.start), modelName(sql, "orders.sql")), "select max(order_id) from {{ ref('orders') }}");
+  assert.equal(thisAsRef("select {{this}}, {{- this -}}, '{{ this }}'", "m"), "select {{ ref('m') }}, {{ ref('m') }}, '{{ this }}'", "a string's tag stays");
+  assert.equal(thisAsRef("select * from {{ this.schema }}.t", "m"), "select * from {{ this.schema }}.t", "only {{ this }} itself");
+  assert.equal(thisAsRef("select * from {{ this }}", undefined), "select * from {{ this }}", "no model: as it is");
+  assert.equal(modelName("{% snapshot orders_snapshot %}\nselect 1\n{% endsnapshot %}", "snap.sql"), "orders_snapshot");
+  assert.equal(modelName("select 1"), undefined);
 });
 
 test("dbt Jinja before the WITH is kept, and Jinja inside is skipped", () => {
