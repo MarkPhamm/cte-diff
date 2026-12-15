@@ -2,7 +2,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { refLabel } from "./branch.ts";
 import { compileAt, sideSql } from "./checkout.ts";
-import { branchQuery, cteLabel, cteQuery, subqueryQuery } from "./cte.ts";
+import { branchQuery, cteLabel, cteQuery, modelName, subqueryQuery, thisAsRef } from "./cte.ts";
 import { compile, debug, findDbt, projectDirOf, show, type ShowOptions } from "./dbt.ts";
 import { FilesTree, type FileNode, type Side } from "./files.ts";
 import { CteLens, diffOf } from "./lens.ts";
@@ -158,6 +158,10 @@ function offerDiffLens(context: vscode.ExtensionContext): void {
     });
 }
 
+/** `sql`, built from `doc`, with `{{ this }}` naming the model's own relation, as it does in a run (thisAsRef). */
+const withThis = (doc: vscode.TextDocument, sql: string) =>
+  thisAsRef(sql, modelName(doc.getText(), doc.uri.scheme === "untitled" ? undefined : path.basename(doc.uri.path)));
+
 const label = (name?: string, path: string[] = []) => (name === undefined ? "the whole query" : cteLabel(name, path));
 
 /** Remembers a run for Run Again, which shows in the results' title bar from the first run on. */
@@ -170,7 +174,7 @@ function remember(f: () => Promise<void>): void {
 async function preview(uri: vscode.Uri, name?: string, within: string[] = []): Promise<void> {
   remember(() => preview(uri, name, within));
   const doc = await vscode.workspace.openTextDocument(uri);
-  const sql = cteQuery(doc.getText(), name, within);
+  const sql = withThis(doc, cteQuery(doc.getText(), name, within));
   const what = `${label(name, within)} (${fileName(uri)})`;
   const result = await run(uri, `Preview: ${label(name, within)}`, what, (o, signal) => sideSql(uri, sql, o, signal), fileName(uri), 1); // one more row than the setting: it says whether there are more
   if (result) showRows(`Preview: ${label(name, within)}`, what, result.rows, result.limit, result.meta);
@@ -180,7 +184,7 @@ async function preview(uri: vscode.Uri, name?: string, within: string[] = []): P
 async function previewAt(uri: vscode.Uri, start: number, kind: "subquery" | "branch", build: (sql: string, at: number) => string): Promise<void> {
   remember(() => previewAt(uri, start, kind, build));
   const doc = await vscode.workspace.openTextDocument(uri);
-  const sql = build(doc.getText(), start);
+  const sql = withThis(doc, build(doc.getText(), start));
   const what = `${kind} at line ${doc.positionAt(start).line + 1} (${fileName(uri)})`;
   const result = await run(uri, `Preview: ${kind}`, what, (o, signal) => sideSql(uri, sql, o, signal), fileName(uri), 1);
   if (result) showRows(`Preview: ${kind}`, what, result.rows, result.limit, result.meta);
@@ -198,7 +202,7 @@ async function compare(uri: vscode.Uri, name?: string, within: string[] = []): P
   const [left, right] = await Promise.all([diff.left, diff.right].map((u) => vscode.workspace.openTextDocument(u)));
   const side = (doc: vscode.TextDocument, which: string) => {
     try {
-      return cteQuery(doc.getText(), name, within);
+      return withThis(doc, cteQuery(doc.getText(), name, within));
     } catch {
       throw new Error(`The ${which} side has no CTE named ${label(name, within)}.`);
     }
