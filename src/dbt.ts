@@ -28,6 +28,10 @@ export function findDbt(setting: string, dirs: string[], platform = process.plat
   return candidates.find((c) => fs.existsSync(c)) ?? "dbt";
 }
 
+/** What a backslash and a letter stand for in a double-quoted .env value, as python-dotenv decodes them; `\\`, `\'`
+ * and `\"` stand for the character itself. */
+const ESCAPES: Record<string, string> = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+
 /** KEY=VALUE lines of a .env file (`export `, quotes and # comments allowed). dbt projects often keep profile
  * values there, and VS Code doesn't load it. As python-dotenv's load_dotenv does, `${NAME}` and `${NAME:-default}`
  * expand to `environ`'s value, else one set earlier in the file, else the default or nothing. */
@@ -41,10 +45,11 @@ export function parseEnv(text: string, environ: Record<string, string | undefine
     const q = v[0];
     if (q === '"' || q === "'") {
       // A quoted value runs to its closing quote, over several lines for a PEM key; what follows the quote is a comment.
-      // In double quotes a backslash escapes the next character, so `\"` does not close the value.
+      // In double quotes a backslash escapes the next character, so `\"` does not close the value; in single quotes
+      // only `\'` is escaped, as python-dotenv reads them.
       const closeOf = (b: string) => {
         for (let k = 0; k < b.length; k++) {
-          if (q === '"' && b[k] === "\\") k++;
+          if (b[k] === "\\" && (q === '"' || b[k + 1] === "'")) k++;
           else if (b[k] === q) return k;
         }
         return -1;
@@ -56,7 +61,7 @@ export function parseEnv(text: string, environ: Record<string, string | undefine
         close = closeOf(body);
       }
       v = close < 0 ? q + body : body.slice(0, close);
-      if (close >= 0 && q === '"') v = v.replace(/\\(["\\])/g, "$1");
+      if (close >= 0) v = q === '"' ? v.replace(/\\([\\'"abfnrtv])/g, (_, c: string) => ESCAPES[c] ?? c) : v.replace(/\\([\\'])/g, "$1");
     } else v = v.replace(/\s+#.*$/, "");
     env[m[1]] = v.replace(/\$\{([^}:]*)(?::-([^}]*))?\}/g, (_, name: string, fallback?: string) => environ[name] ?? env[name] ?? fallback ?? "");
   }

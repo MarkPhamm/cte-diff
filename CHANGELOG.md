@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A `.env` value in double quotes decodes `\n`, `\t` and the other backslash escapes, as `python-dotenv` does, so a Snowflake private key kept on one line as `"-----BEGIN PRIVATE KEY-----\nMII..."` reaches dbt with its line breaks. In single quotes, `\'` no longer ends the value. Before, dbt got the two characters `\n`, and a profile that works in the terminal failed in CTE Diff.
 - ▶ Preview and ⇄ Compare sides show the model's rows when its Jinja calls `{{ print() }}` on a list, such as `{{ print(years) }}` while debugging. Before, dbt-core printed the list ahead of the rows, and the panel showed `[2023, 2024]` as the rows, or no rows for an empty list.
 - A BigQuery `#` comment at the end of a line of SQL that holds an apostrophe or a `(`, such as `where status != 'cancelled'  # don't count cancelled orders`, is read as a comment. Before, the apostrophe opened a string, so the CTEs after it went missing from the sidebar and the CodeLens, and a change to one of them could be shown on the wrong CTE.
 - A DuckDB model with a string that ends in a backslash, such as `split_part(path, '\', -1)`, keeps its CTEs when another string comes later in the model, such as `where file_name <> 'README.md'`. Before, the parser read the first string as running to the second and found no CTEs, so ▶ Preview said "No CTE named files".
