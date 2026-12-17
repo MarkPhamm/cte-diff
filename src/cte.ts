@@ -46,12 +46,15 @@ function stringEnd(sql: string, from: number, escapes: boolean): number | undefi
 
 /** Offset past the quote opened at `from`, where a backslash may or may not escape: BigQuery escapes, DuckDB, Postgres
  * and a Snowflake name don't. Read without escapes when the escaping reading leaves it open, or when that reading's
- * quote ends on a backslash and SQL follows it (`"dir\" as`); else with them (`"\""`). */
+ * quote ends on a backslash and SQL follows it, with no quote left open on its line (`'\', -1)`, `"dir\" as`); else
+ * with them (`"\""`, `'it\'s'`, `'x\')'`). */
 function quoteEnd(sql: string, from: number): number | undefined {
   const escaped = stringEnd(sql, from, true);
   const plain = stringEnd(sql, from, false);
   if (escaped === undefined || plain === undefined || plain === escaped) return escaped ?? plain;
-  return sql[plain - 2] === "\\" && /^[ \t]*(?:[,);|=}]|\r?\n|$|as\b)/i.test(sql.slice(plain)) ? plain : escaped;
+  const rest = sql.slice(plain, (sql.indexOf("\n", plain) + 1 || sql.length + 1) - 1);
+  const sqlFollows = /^[ \t]*(?:[,);|=}]|$|as\b)/i.test(rest) && rest.split(sql[from]).length % 2 === 1;
+  return sql[plain - 2] === "\\" && sqlFollows ? plain : escaped;
 }
 
 /** `//` between two operands is DuckDB integer division; otherwise a Snowflake comment. A comment can start like an
@@ -119,8 +122,8 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
       i = end;
     }
     else if (c === "'") {
-      // Backslash escapes in BigQuery and Snowflake, not in DuckDB or Postgres: when the escaping reading leaves the string open, read it without.
-      const end = stringEnd(sql, i, true) ?? stringEnd(sql, i, false);
+      // Backslash escapes in BigQuery and Snowflake, not in DuckDB or Postgres.
+      const end = quoteEnd(sql, i);
       if (end === undefined) yield { kind: "punct", text: c, start: i, end: ++i };
       else {
         if (withStrings) yield { kind: "string", text: sql.slice(i, end), start: i, end };

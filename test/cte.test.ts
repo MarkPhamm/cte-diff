@@ -560,10 +560,16 @@ test("compareCtes: an unchanged CTE reading a removed one is affected; no CTEs c
 test("a string ending in a backslash, as DuckDB and Postgres allow, does not hide the CTEs", () => {
   const sql = "with files as (select split_part(path, '\\', -1) as file_name from raw_files),\nfinal as (select * from files)\nselect * from final";
   assert.deepEqual(names(sql), ["files", "final"]);
+  // Another string later in the model: the escaping reading would close the first string at that one's quote.
+  const later = "with files as (\n  select split_part(path, '\\', -1) as file_name from raw_files\n),\nfinal as (select * from files where file_name <> 'README.md')\nselect * from final";
+  assert.deepEqual(names(later), ["files", "final"]);
+  assert.equal(cteQuery(later, "files"), "with files as (\n  select split_part(path, '\\', -1) as file_name from raw_files\n)\nselect * from files");
+  assert.deepEqual(names("with a as (select '\\' as sep, 'x' as y from t), b as (select * from a) select * from b"), ["a", "b"]);
 });
 
 test("a backslash escape inside a string still works", () => {
   assert.deepEqual(names("with a as (select 'it\\'s' as x), b as (select 'y' as y) select * from b"), ["a", "b"]);
+  assert.deepEqual(names("with a as (select '\\'' as q, 'y' as y), b as (select 1) select * from b"), ["a", "b"], "an escaped quote alone");
 });
 
 test("`//` between numbers or columns is integer division, not a comment", () => {
