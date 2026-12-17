@@ -604,6 +604,15 @@ test("a `//` comment still hides what follows it", () => {
 test("a BigQuery # comment holding a quote does not open a string", () => {
   const sql = "with a as (\n  select id, # don't (keep)\n  name\n  from t\n), b as (select * from a) select * from b";
   assert.deepEqual(names(sql), ["a", "b"]);
+  // After an expression, where `#` could be Postgres XOR: a quote or `(` left open on the rest of the line makes it a comment.
+  const trailing = "with orders as (\n  select * from {{ ref('stg_orders') }}\n  where status != 'cancelled'  # don't count cancelled orders\n),\npaid as (select * from orders where status = 'paid'),\nfinal as (select * from paid)\nselect * from final";
+  assert.deepEqual(names(trailing), ["orders", "paid", "final"]);
+  assert.deepEqual(
+    compareCtes(trailing, trailing.replace("'paid'", "'settled'")).map((c) => c.status),
+    ["same", "changed", "affected", "affected"],
+  );
+  assert.deepEqual(names("with a as (select amount  # customer's amount (pre-tax\n  from t), b as (select 1) select * from b"), ["a", "b"]);
+  assert.deepEqual(names("with a as (select x # y as z from t), b as (select 1) select * from b"), ["a", "b"], "XOR stays an operator");
 });
 
 test("a branch ending in a string literal keeps it", () => {
