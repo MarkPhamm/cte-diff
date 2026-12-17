@@ -31,15 +31,27 @@ interface Token {
 const isWord = (t: Token | undefined, w: string) => t?.kind === "word" && t.text.toLowerCase() === w;
 const isIdent = (t: Token | undefined) => t?.kind === "word" || t?.kind === "quoted";
 
-/** Offset past the string literal opened at `from`, or undefined when it never closes. */
+/** Offset past the 'string', "quoted" name or string, or `quoted` name opened at `from`, or undefined when it never
+ * closes. A doubled quote stands for one; `escapes` reads a backslash as escaping the next character. */
 function stringEnd(sql: string, from: number, escapes: boolean): number | undefined {
+  const q = sql[from];
   for (let i = from + 1; i < sql.length; ) {
     if (escapes && sql[i] === "\\") i += 2;
-    else if (sql[i] === "'" && sql[i + 1] === "'") i += 2;
-    else if (sql[i] === "'") return i + 1;
+    else if (sql[i] === q && sql[i + 1] === q) i += 2;
+    else if (sql[i] === q) return i + 1;
     else i++;
   }
   return undefined;
+}
+
+/** Offset past the quote opened at `from`, where a backslash may or may not escape: BigQuery escapes, DuckDB, Postgres
+ * and a Snowflake name don't. Read without escapes when the escaping reading leaves it open, or when that reading's
+ * quote ends on a backslash and SQL follows it (`"dir\" as`); else with them (`"\""`). */
+function quoteEnd(sql: string, from: number): number | undefined {
+  const escaped = stringEnd(sql, from, true);
+  const plain = stringEnd(sql, from, false);
+  if (escaped === undefined || plain === undefined || plain === escaped) return escaped ?? plain;
+  return sql[plain - 2] === "\\" && /^[ \t]*(?:[,);|=}]|\r?\n|$|as\b)/i.test(sql.slice(plain)) ? plain : escaped;
 }
 
 /** `//` between two operands is DuckDB integer division; otherwise a Snowflake comment. A comment can start like an
@@ -115,15 +127,10 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
         i = end;
       }
     } else if (c === '"' || c === "`") {
-      // A "quoted" name, or a BigQuery `quoted` one, which escapes with a backslash.
-      const start = i++;
-      while (i < n) {
-        if (c === "`" && sql[i] === "\\") i += 2;
-        else if (sql[i] === c && sql[i + 1] === c) i += 2;
-        else if (sql[i] === c) break;
-        else i++;
-      }
-      i++;
+      // A "quoted" name, a BigQuery "string", or a BigQuery `quoted` name. BigQuery escapes with a backslash in both;
+      // when the escaping reading leaves a "…" open, it is a Snowflake, DuckDB or Redshift name read without.
+      const start = i;
+      i = (c === '"' ? quoteEnd(sql, i) : stringEnd(sql, i, true)) ?? n;
       yield { kind: "quoted", text: sql.slice(start, i), start, end: i };
     } else if (/[A-Za-z_]/.test(c)) {
       const start = i;

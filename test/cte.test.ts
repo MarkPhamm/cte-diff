@@ -761,3 +761,13 @@ test("compareCtes: a {% set %} between CTEs that changed marks what uses it affe
   const inBody = (v: number) => `with a as ({% set v = ${v} %}select 0), b as (select {{ v }} as x)\nselect * from b`;
   assert.deepEqual(compareCtes(inBody(1), inBody(2)).map((s) => s.status), ["changed", "affected", "affected"]);
 });
+
+test("a BigQuery double-quoted string with an escaped quote does not hide the CTEs", () => {
+  const sql = 'with events as (select replace(name, "\\"", "") as clean from {{ source(\'app\', \'events\') }}),\nfinal as (select * from events)\nselect * from final';
+  assert.deepEqual(names(sql), ["events", "final"]);
+  assert.equal(cteQuery(sql, "events"), 'with events as (select replace(name, "\\"", "") as clean from {{ source(\'app\', \'events\') }})\nselect * from events');
+  const regex = 'with a as (select regexp_extract(payload, "\\"user_id\\":\\"([^\\"]+)\\"") as id from t), b as (select * from a)\nselect * from b';
+  assert.deepEqual(names(regex), ["a", "b"]);
+  // A Snowflake or DuckDB name ending in a backslash, followed by SQL, still closes at its quote.
+  assert.deepEqual(names('with "dir\\" as (select 1), b as (select * from "dir\\") select * from b'), ['"dir\\"', "b"]);
+});
