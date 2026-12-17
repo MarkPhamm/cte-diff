@@ -92,6 +92,15 @@ test("parseShow reads dbt-core's multi-line show object", () => {
   assert.equal(parseShow("[warning] nothing here\n"), undefined);
 });
 
+test("parseShow skips what a model's {{ print() }} wrote before dbt's rows", () => {
+  // Captured from dbt-core 1.12.8: {% set years = [2023, 2024] %}{{ print(years) }}select 1 as id
+  const out = '[2023, 2024]\n[2023, 2024]\n{\n  "show": [\n    {\n      "id": 1\n    }\n  ]\n}\n';
+  assert.deepEqual(parseShow(out), [{ id: 1 }]);
+  assert.deepEqual(parseShow('[]\n{"show": [{"id": 1}]}'), [{ id: 1 }], "an empty printed list");
+  assert.deepEqual(parseShow('["a", "b"]\n[{"x":1}]'), [{ x: 1 }], "dbt Fusion: a printed list, then the rows");
+  assert.deepEqual(parseShow("[1, 2]\n[]\n"), [], "dbt Fusion: no rows");
+});
+
 test("dbtError keeps Fusion's error blocks and drops warnings", () => {
   const stderr = `
 =================== Errors and Warnings ====================
