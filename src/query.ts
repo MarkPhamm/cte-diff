@@ -214,9 +214,11 @@ export function readComparison(rows: Row[]): Comparison {
 
 /** The rows from `dbt show --output json`'s stdout, a number a double would round kept as its digits, and a NaN or
  * infinite float as the text dbt-core prints for it (`NaN`, `Infinity`, `-Infinity`): dbt Fusion prints a JSON array on a line of its own; dbt-core
- * prints `{"node": ..., "show": [...]}`, possibly over several lines. Log lines around it are ignored. */
+ * prints `{"node": ..., "show": [...]}`, possibly over several lines. Log lines around it are ignored, and so is what
+ * the model's `{{ print() }}` wrote before it: dbt-core's show object wins, else Fusion's last array of rows. */
 export function parseShow(stdout: string): Row[] | undefined {
   const lines = stdout.split(/\r?\n/);
+  let rows: Row[] | undefined;
   for (let i = 0; i < lines.length; i++) {
     const c = lines[i].trimStart()[0];
     if (c !== "[" && c !== "{") continue;
@@ -224,13 +226,13 @@ export function parseShow(stdout: string): Row[] | undefined {
     if (!text) continue;
     try {
       const v = JSON.parse(quoteNonFinite(text), exact);
-      if (Array.isArray(v)) return v;
       if (Array.isArray(v?.show)) return v.show;
+      if (Array.isArray(v) && v.every((r) => r !== null && typeof r === "object" && !Array.isArray(r))) rows = v;
     } catch {
       // a log line that happens to start with a bracket
     }
   }
-  return undefined;
+  return rows;
 }
 
 /** dbt's heading before the compiled SQL: "Compiled inline node is:" from dbt 1.7 and Fusion, "Compiled node

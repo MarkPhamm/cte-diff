@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- ▶ Preview and ⇄ Compare sides show the model's rows when its Jinja calls `{{ print() }}` on a list, such as `{{ print(years) }}` while debugging. Before, dbt-core printed the list ahead of the rows, and the panel showed `[2023, 2024]` as the rows, or no rows for an empty list.
 - A BigQuery `#` comment at the end of a line of SQL that holds an apostrophe or a `(`, such as `where status != 'cancelled'  # don't count cancelled orders`, is read as a comment. Before, the apostrophe opened a string, so the CTEs after it went missing from the sidebar and the CodeLens, and a change to one of them could be shown on the wrong CTE.
 - A DuckDB model with a string that ends in a backslash, such as `split_part(path, '\', -1)`, keeps its CTEs when another string comes later in the model, such as `where file_name <> 'README.md'`. Before, the parser read the first string as running to the second and found no CTEs, so ▶ Preview said "No CTE named files".
 - A BigQuery model with an escaped quote in a double-quoted string, such as `replace(name, "\"", "")` or a JSON regex like `"\"user_id\":\"([^\"]+)\""`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, the parser read the string as running on past its end and found no CTEs.
