@@ -68,10 +68,14 @@ function isDivision(sql: string, at: number, afterExpr = false): boolean {
   return operand && rest.split("'").length % 2 === 1 && rest.split("(").length <= rest.split(")").length;
 }
 
-/** A BigQuery `#` comment starts a line or follows a comma or `(`; elsewhere `#` is an operator, as in Postgres. */
+/** A BigQuery `#` comment starts a line or follows a comma or `(`. After an expression `#` can be Postgres XOR, so
+ * there it is a comment only when the rest of its line wouldn't read as SQL: a quote or a `(` left open, as in
+ * `# don't count cancelled`. */
 function isHashComment(sql: string, at: number): boolean {
   const line = sql.slice(sql.lastIndexOf("\n", at - 1) + 1, at).trimEnd();
-  return line === "" || /[,(]$/.test(line);
+  if (line === "" || /[,(]$/.test(line)) return true;
+  const rest = sql.slice(at + 1, (sql.indexOf("\n", at) + 1 || sql.length + 1) - 1);
+  return rest.split("'").length % 2 === 0 || rest.split("(").length > rest.split(")").length;
 }
 
 /** Tokens outside strings and comments: words, "quoted" and `quoted` identifiers, single punctuation, and whole Jinja tags.
