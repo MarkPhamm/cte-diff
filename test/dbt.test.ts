@@ -126,6 +126,19 @@ SINGLE='keep \\ as is'
   assert.equal(env.SINGLE, "keep \\ as is");
 });
 
+test("parseEnv decodes backslash escapes as python-dotenv does", () => {
+  // python-dotenv 1.2's dotenv_values gives these values for this file.
+  const env = parseEnv(
+    `KEY="-----BEGIN-----\\nMIIabc\\n-----END-----"
+SQ='it\\'s'
+TABS="a\\tb\\\\c\\x"
+SINGLE='keep \\ as is'
+SN='a\\nb'`,
+    {},
+  );
+  assert.deepEqual(env, { KEY: "-----BEGIN-----\nMIIabc\n-----END-----", SQ: "it's", TABS: "a\tb\\c\\x", SINGLE: "keep \\ as is", SN: "a\\nb" });
+});
+
 test("parseEnv expands ${NAME} and ${NAME:-default} as python-dotenv does, the environment's value first", () => {
   const env = parseEnv(
     `BASE=/opt/keys
