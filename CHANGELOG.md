@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A BigQuery model with an escaped quote in a double-quoted string, such as `replace(name, "\"", "")` or a JSON regex like `"\"user_id\":\"([^\"]+)\""`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, the parser read the string as running on past its end and found no CTEs.
 - In an incremental model, ▶ Preview subquery on the `{% if is_incremental() %}` filter, such as `(select max(updated_at) from {{ this }})`, reads the model's own table, as an incremental run does. Previews and comparisons read `{{ this }}` as `{{ ref('<model>') }}`, where the model is the file's name, or a snapshot's name. Before, `{{ this }}` named dbt's inline query, and the preview failed with "Table with name inline_query does not exist".
 - ▶ Preview and ⇄ Compare sides work in a snapshot file, on its CTEs, its whole query and its subqueries. The preview runs the query inside `{% snapshot name %} ... {% endsnapshot %}`. Before, every preview there failed with "Error parsing inline query", because `dbt show --inline` doesn't take a snapshot block.
 - ▶ Preview query and ▶ Preview subquery work on a query that ends in its own `limit`, `offset` or `fetch first`, such as a model that ends in `{% if target.name == 'dev' %} limit 100 {% endif %}`. Before, `dbt show` added its own `limit` after the query's, and dbt failed with a syntax error at "limit".
