@@ -1,6 +1,6 @@
 /* The results view's HTML and CSS: a preview's rows, a comparison's paired rows. No `vscode` or `node:` import, so the
  * extension's panel (src/panel.ts) and the docs site's live demo (web/demo.ts) draw the same view. */
-import { cutFrom, isExactNumber, pairRows, type Comparison, type Row } from "./query.ts";
+import { columnsOf, cutFrom, isExactNumber, pairRows, type Comparison, type Row } from "./query.ts";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (x: number) => x.toLocaleString("en-US");
@@ -21,10 +21,10 @@ function cell(r: Row, c: string, changed = false): string {
   return `<td${attr}>${esc(typeof v === "object" ? JSON.stringify(v) : String(v))}</td>`;
 }
 
-/** Column names in first-seen order across all rows. */
+/** Column names in first-seen order across all rows, each row's in the order the warehouse returned them. */
 function columns(rows: Row[]): string[] {
   const seen = new Set<string>();
-  for (const r of rows) for (const k of Object.keys(r)) seen.add(k);
+  for (const r of rows) for (const k of columnsOf(r)) seen.add(k);
   return [...seen];
 }
 

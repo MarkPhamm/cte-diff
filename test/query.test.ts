@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareQuery, cutFrom, dbtError, forAdapter, limitComparison, pairRows, parseCompiled, parseShow, readComparison, SUPPORTED, unsupported, type Comparison, type Row } from "../src/query.ts";
+import { columnsOf, compareQuery, cutFrom, dbtError, forAdapter, limitComparison, pairRows, parseCompiled, parseShow, readComparison, SUPPORTED, unsupported, type Comparison, type Row } from "../src/query.ts";
 
 test("compareQuery wraps each side and diffs both ways", () => {
   const q = compareQuery("with a as (select 1 x) select * from a -- trailing comment", "select 2 x");
@@ -261,4 +261,21 @@ test("limitComparison keeps limit differing rows, whether or not the result has 
 test("the row's aliases in a JSON comparison can't be a model's own short column names", () => {
   const q = compareQuery("select 1 as id", "select 2 as id");
   for (const a of ["duckdb", "bigquery"]) assert.doesNotMatch(forAdapter(q, a), /\b__[tv]\b/, a);
+});
+
+test("parseShow and readComparison keep the columns in the order dbt printed them, a name like 2023 included", () => {
+  // As dbt-core 1.12 prints a pivot's row.
+  const out = '{\n  "node": "inline_query",\n  "show": [\n    {\n      "region": "EU",\n      "2023": 10,\n      "2024": 12,\n      "10": 3,\n      "s": {"b": 1, "1": 2}\n    }\n  ]\n}\n';
+  const [row] = parseShow(out)!;
+  assert.deepEqual(row, { region: "EU", 2023: 10, 2024: 12, 10: 3, s: { b: 1, 1: 2 } });
+  assert.deepEqual(columnsOf(row), ["region", "2023", "2024", "10", "s"]);
+  // A key and a string value that read alike stay apart.
+  const [odd] = parseShow('[{"a": "b:", "c\\":": ":"}]')!;
+  assert.deepEqual(odd, { a: "b:", 'c":': ":" });
+  // BigQuery's TO_JSON_STRING keeps the columns' order, and Redshift returns the row's own columns.
+  const bq = readComparison([{ __k: 1, __side: "left", __row: '{"region":"EU","2023":10}' }]);
+  assert.deepEqual(columnsOf(bq.rows[0].row), ["region", "2023"]);
+  const [rs] = parseShow('{"show": [{"__cte_diff_side": "left", "region": "EU", "2023": 10}]}')!;
+  assert.deepEqual(columnsOf(readComparison([rs]).rows[0].row), ["region", "2023"]);
+  assert.deepEqual(columnsOf({ b: 1, 2: 3 }), ["2", "b"]);
 });
