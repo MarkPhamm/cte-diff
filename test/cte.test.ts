@@ -786,3 +786,13 @@ test("a BigQuery double-quoted string with an escaped quote does not hide the CT
   // A Snowflake or DuckDB name ending in a backslash, followed by SQL, still closes at its quote.
   assert.deepEqual(names('with "dir\\" as (select 1), b as (select * from "dir\\") select * from b'), ['"dir\\"', "b"]);
 });
+
+test("a CTE named with a non-ASCII letter is found, with the CTEs after it", () => {
+  const sql = "with commandes as (select 1 as id),\nmontant_é as (select id from commandes),\nπ as (select * from montant_é),\nfinal as (select * from π)\nselect * from final";
+  assert.deepEqual(names(sql), ["commandes", "montant_é", "π", "final"]);
+  assert.equal(cteQuery(sql, "MONTANT_É"), "with commandes as (select 1 as id),\nmontant_é as (select id from commandes)\nselect * from montant_é");
+  assert.deepEqual(subqueries(sql), []);
+  // A changed CTE with such a name marks the CTEs that read it.
+  const v2 = sql.replace("select 1 as id", "select 2 as id");
+  assert.deepEqual(compareCtes(sql, v2).map((s) => s.status), ["changed", "affected", "affected", "affected", "affected"]);
+});
