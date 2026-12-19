@@ -31,6 +31,24 @@ interface Token {
 const isWord = (t: Token | undefined, w: string) => t?.kind === "word" && t.text.toLowerCase() === w;
 const isIdent = (t: Token | undefined) => t?.kind === "word" || t?.kind === "quoted";
 
+/** A name's first character: a letter in any script, as DuckDB and Redshift allow (`montant_é`, `π`), or `_`. */
+const WORD_START = /[\p{L}_]/uy;
+
+/** Whether a word starts at `at` in `sql`. */
+const startsWord = (sql: string, at: number) => {
+  WORD_START.lastIndex = at;
+  return WORD_START.test(sql);
+};
+
+/** A whole word from `lastIndex`: letters in any script, their accents, digits, `_` and `$`. */
+const WORD = /[\p{L}\p{M}\p{N}_$]+/uy;
+
+/** The word that starts at `at` in `sql`. */
+const wordAt = (sql: string, at: number) => {
+  WORD.lastIndex = at;
+  return WORD.exec(sql)![0];
+};
+
 /** Offset past the 'string', "quoted" name or string, or `quoted` name opened at `from`, or undefined when it never
  * closes. A doubled quote stands for one; `escapes` reads a backslash as escaping the next character. */
 function stringEnd(sql: string, from: number, escapes: boolean): number | undefined {
@@ -64,7 +82,9 @@ function quoteEnd(sql: string, from: number): number | undefined {
 function isDivision(sql: string, at: number, afterExpr = false): boolean {
   const before = sql.slice(sql.lastIndexOf("\n", at - 1) + 1, at).trimEnd();
   const rest = sql.slice(at + 2, (sql.indexOf("\n", at) + 1 || sql.length + 1) - 1);
-  const operand = /^\s*\d/.test(rest) ? /[\w)"\]]$/.test(before) : /^\s*[A-Za-z_("]/.test(rest) && (afterExpr ? /[\w")\]]$/ : /[\w"\]]$/).test(before);
+  const operand = /^\s*\d/.test(rest)
+    ? /[\p{L}\p{M}\p{N}_)"\]]$/u.test(before)
+    : /^\s*[\p{L}_("]/u.test(rest) && (afterExpr ? /[\p{L}\p{M}\p{N}_")\]]$/u : /[\p{L}\p{M}\p{N}_"\]]$/u).test(before);
   return operand && rest.split("'").length % 2 === 1 && rest.split("(").length <= rest.split(")").length;
 }
 
@@ -103,7 +123,7 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
     afterExpr = false;
     if (c === "(") opens.push(/^(as|materialized)$/i.test(prev));
     else if (c === ")") afterExpr = opens.pop() === false;
-    if (/[A-Za-z_]/.test(c)) prev = /^[\w$]+/.exec(sql.slice(i, i + 64))![0];
+    if (startsWord(sql, i)) prev = wordAt(sql, i);
     else if (two !== "--" && two !== "//" && two !== "/*" && c !== "#") prev = c;
     if (two === "--" || (two === "//" && !isDivision(sql, i, wasAfterExpr)) || (c === "#" && isHashComment(sql, i))) {
       const start = i;
@@ -139,9 +159,9 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
       const start = i;
       i = (c === '"' ? quoteEnd(sql, i) : stringEnd(sql, i, true)) ?? n;
       yield { kind: "quoted", text: sql.slice(start, i), start, end: i };
-    } else if (/[A-Za-z_]/.test(c)) {
+    } else if (startsWord(sql, i)) {
       const start = i;
-      while (i < n && /[\w$]/.test(sql[i])) i++;
+      i += wordAt(sql, i).length;
       yield { kind: "word", text: sql.slice(start, i), start, end: i };
     } else {
       yield { kind: "punct", text: c, start: i, end: ++i };
