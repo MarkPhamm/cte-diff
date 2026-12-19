@@ -190,6 +190,43 @@ const exact = (_key: string, v: unknown, ctx?: { source?: string }) =>
 export const isExactNumber = (v: unknown): v is string =>
   typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) && digits(v).length > 15 && digits(v) !== digits(String(Number(v)));
 
+/** The order each row read here had its columns in. A plain object can't keep it for a name like `2023`: JavaScript
+ * lists integer-like keys first. */
+const order = new WeakMap<Row, string[]>();
+
+/** A row's column names in the order the warehouse returned them, for a row parseShow or readComparison read; else its keys. */
+export const columnsOf = (r: Row): string[] => order.get(r) ?? Object.keys(r);
+
+/** `row`, remembered as having its columns in the order `cols` gives. */
+function ordered(cols: string[], row: Row): Row {
+  order.set(row, cols);
+  return row;
+}
+
+/** `text` as JSON, numbers read as `exact` reads them, and each object's keys remembered in their order in the text
+ * (columnsOf). Each key is read with a `_` in front, so none reads as an integer, then the `_` is dropped. */
+function parseJson(text: string): unknown {
+  let marked = "";
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '"') continue;
+    const open = i;
+    for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+    if (!/^\s*:/.test(text.slice(i + 1, i + 64))) continue; // a value, not a key
+    marked += `${text.slice(from, open + 1)}_`;
+    from = open + 1;
+  }
+  return JSON.parse(marked + text.slice(from), (key, value, ctx?: { source?: string }) => {
+    const v = exact(key, value, ctx);
+    if (v === null || typeof v !== "object" || Array.isArray(v)) return v;
+    const entries = Object.entries(v).map(([k, x]): [string, unknown] => [k.slice(1), x]);
+    return ordered(
+      entries.map(([k]) => k),
+      Object.fromEntries(entries),
+    );
+  });
+}
+
 /** Reads compareQuery's rows. Column names come back in whatever case the warehouse uses. A JSON comparison's rows hold
  * their data as a `__row` JSON string (counts first); Redshift's hold the row's own columns beside `__cte_diff_side`. */
 export function readComparison(rows: Row[]): Comparison {
@@ -198,16 +235,14 @@ export function readComparison(rows: Row[]): Comparison {
   for (const r of rows) {
     const raw = get(r, "__cte_diff_side");
     if (raw !== undefined) {
-      out.rows.push({
-        side: raw === "left" ? "left" : "right",
-        row: Object.fromEntries(Object.entries(r).filter(([k]) => k.toLowerCase() !== "__cte_diff_side")),
-      });
+      const cols = columnsOf(r).filter((k) => k.toLowerCase() !== "__cte_diff_side");
+      out.rows.push({ side: raw === "left" ? "left" : "right", row: ordered(cols, Object.fromEntries(cols.map((k) => [k, r[k]]))) });
       continue;
     }
     const side = get(r, "__side");
     const text = get(r, "__row");
     if (side === "counts") out.counts = JSON.parse(String(text));
-    else out.rows.push({ side: side === "left" ? "left" : "right", row: JSON.parse(quoteNonFinite(String(text)), exact) });
+    else out.rows.push({ side: side === "left" ? "left" : "right", row: parseJson(quoteNonFinite(String(text))) as Row });
   }
   return out;
 }
@@ -225,9 +260,9 @@ export function parseShow(stdout: string): Row[] | undefined {
     const text = balanced(lines.slice(i).join("\n").trimStart());
     if (!text) continue;
     try {
-      const v = JSON.parse(quoteNonFinite(text), exact);
+      const v = parseJson(quoteNonFinite(text)) as { show?: unknown } | null;
       if (Array.isArray(v?.show)) return v.show;
-      if (Array.isArray(v) && v.every((r) => r !== null && typeof r === "object" && !Array.isArray(r))) rows = v;
+      if (Array.isArray(v) && v.every((r) => r !== null && typeof r === "object" && !Array.isArray(r))) rows = v as Row[];
     } catch {
       // a log line that happens to start with a bracket
     }

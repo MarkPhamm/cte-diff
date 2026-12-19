@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { comparisonHtml, errorHtml, rowsHtml, setupHtml, unsupportedHtml } from "../src/results.ts";
+import { parseShow } from "../src/query.ts";
 import { readComparison } from "../src/query.ts";
 
 test("rowsHtml shows the run's files, target and time under the heading", () => {
@@ -152,4 +153,11 @@ test("comparisonHtml cut by the limit doesn't call a row with no partner among t
   const whole = comparisonHtml("x", { counts: { left: 2, right: 1, only_left: 2, only_right: 1 }, rows: c.rows }, 3);
   assert.match(whole, /The sides differ: 1 changed row, 1 only left\./, "every differing row is there");
   assert.match(whole, /Only on the left \(old\): 1/);
+});
+
+test("a preview shows the columns in the query's order, a column named 2023 included", () => {
+  const rows = parseShow('{"show": [{"region": "EU", "2023": 10, "2024": 12}]}')!;
+  const html = rowsHtml("p", rows, 100);
+  assert.ok(html.indexOf(">region</th>") < html.indexOf(">2023</th>"));
+  assert.ok(html.indexOf(">2023</th>") < html.indexOf(">2024</th>"));
 });

@@ -139,8 +139,8 @@ export function markdown(g: Grid): string {
   ].join("\n");
 }
 
-/** A JSON array of row objects: numbers as numbers, NULL as null, a column the row lacks left out. A number a double
- * would round, such as a 64-bit hash key, stays its digits, as a string. */
+/** A JSON array of row objects, columns in the table's order: numbers as numbers, NULL as null, a column the row lacks
+ * left out. A number a double would round, such as a 64-bit hash key, stays its digits, as a string. */
 export function json(g: Grid): string {
   const num = (text: string) => (String(Number(text)) === text ? Number(text) : text);
   const typed = (c: Cell) => {
@@ -151,8 +151,12 @@ export function json(g: Grid): string {
     return c.text;
   };
   const value = (c: Cell) => (c.kind === "num" ? num(c.text) : c.kind === "null" ? null : typed(c));
-  const rows = g.rows.map((r) => Object.fromEntries(g.cols.flatMap((name, i) => (r[i].kind === "absent" ? [] : [[name, value(r[i])]]))));
-  return JSON.stringify(rows, null, 2) + "\n";
+  // Written field by field: an object would put a column named like `2023` first.
+  const object = (r: Cell[]) => {
+    const fields = g.cols.flatMap((name, i) => (r[i].kind === "absent" ? [] : [`${JSON.stringify(name)}: ${JSON.stringify(value(r[i]), null, 2).replace(/\n/g, "\n    ")}`]));
+    return fields.length ? `  {\n    ${fields.join(",\n    ")}\n  }` : "  {}";
+  };
+  return g.rows.length ? `[\n${g.rows.map(object).join(",\n")}\n]\n` : "[]\n";
 }
 
 /** The header of a comparison's left/right column in a copy or a saved file: `side`, or, when the rows have a column of

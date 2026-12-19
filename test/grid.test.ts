@@ -159,3 +159,9 @@ test("json writes booleans and nested values back as such, and a JSON-looking st
   };
   assert.deepEqual(JSON.parse(json(g)), [{ b: true, s: "true", o: { k: [1, null] }, a: "[1,2]", bad: "{oops" }]);
 });
+
+test("Save JSON writes each row's columns in the table's order, a column named 2023 included", () => {
+  const g: Grid = { cols: ["region", "2023", "o"], rows: [[{ text: "EU", kind: "text" }, { text: "10", kind: "num" }, { text: '{"k":[1,2]}', kind: "text", as: "json" }]] };
+  assert.equal(json(g), '[\n  {\n    "region": "EU",\n    "2023": 10,\n    "o": {\n      "k": [\n        1,\n        2\n      ]\n    }\n  }\n]\n');
+  assert.equal(json({ cols: ["a"], rows: [] }), "[]\n");
+});
