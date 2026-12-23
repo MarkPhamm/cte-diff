@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- ▶ Preview and ⇄ Compare sides work on a CTE defined in each branch of an `{% if %}` block, such as `{% if target.name == 'dev' %} orders as (... limit 100), {% else %} orders as (...), {% endif %}`. The query keeps each branch's definition, so the one dbt renders runs. Before, only the first branch was kept, and when dbt rendered `{% else %}` the preview failed with "Table with name orders does not exist".
 - ▶ Preview keeps the query's column order when a column is named by a number, such as a pivot's `2023` and `2024`. So do Save CSV, Save JSON and Copy Markdown, and a BigQuery comparison. Before, those columns moved in front of the others, in ascending order, so a pivot's `region` came after its years.
 - A CTE whose name has a letter outside A to Z, such as `montant_é`, `umsätze` or `π`, gets ▶ Preview and ⇄ Compare sides, and shows in the sidebar, as do the CTEs after it. DuckDB and Redshift take such names unquoted. Before, the parser stopped at the first one, so it and every CTE after it had no buttons, and ▶ Preview on them said "No CTE named final".
 - A `.env` value in double quotes decodes `\n`, `\t` and the other backslash escapes, as `python-dotenv` does, so a Snowflake private key kept on one line as `"-----BEGIN PRIVATE KEY-----\nMII..."` reaches dbt with its line breaks. In single quotes, `\'` no longer ends the value. Before, dbt got the two characters `\n`, and a profile that works in the terminal failed in CTE Diff.
