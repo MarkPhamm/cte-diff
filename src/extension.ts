@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { refLabel } from "./branch.ts";
 import { compileAt, sideSql } from "./checkout.ts";
 import { branchQuery, cteLabel, cteQuery, modelName, subqueryQuery, thisAsRef } from "./cte.ts";
-import { compile, debug, findDbt, projectDirOf, show, type ShowOptions } from "./dbt.ts";
+import { compile, debug, expandPath, findDbt, projectDirOf, show, type ShowOptions } from "./dbt.ts";
 import { FilesTree, type FileNode, type Side } from "./files.ts";
 import { CteLens, diffOf } from "./lens.ts";
 import { resultsProvider, showCancelled, showComparison, showError, showRows, showRunning, showSetup, showUnsupported } from "./panel.ts";
@@ -301,7 +301,8 @@ async function setup(uri: vscode.Uri) {
   const home = vscode.workspace.getWorkspaceFolder(uri) ? undefined : vscode.workspace.getWorkspaceFolder(vscode.Uri.file(projectDir));
   if (home) config = vscode.workspace.getConfiguration("cteDiff", home.uri);
   const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-  const dbt = findDbt(config.get<string>("dbtPath", ""), [projectDir, ...folders]);
+  const folder = (vscode.workspace.getWorkspaceFolder(uri) ?? home ?? vscode.workspace.workspaceFolders?.[0])?.uri.fsPath;
+  const dbt = findDbt(expandPath(config.get<string>("dbtPath", ""), folder), [projectDir, ...folders]);
   return { dbt, projectDir, limit: config.get<number>("limit", 100), target: config.get<string>("target") || undefined, dbtArgs: config.get<string[]>("dbtArgs", []), log: (l: string) => log.appendLine(l) };
 }
 
@@ -395,7 +396,7 @@ async function pickProject(): Promise<string | undefined> {
 /** The dbt project to run in: the setting, else the one holding the file, else one picked from the workspace. */
 async function projectFor(uri: vscode.Uri, setting: string): Promise<string> {
   const folder = vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0];
-  if (setting) return path.resolve(folder?.uri.fsPath ?? "", setting);
+  if (setting) return path.resolve(folder?.uri.fsPath ?? "", expandPath(setting, folder?.uri.fsPath));
   const own = uri.scheme === "untitled" ? undefined : projectDirOf(uri.fsPath);
   if (own) return own;
   picked ??= await pickProject();

@@ -13,6 +13,15 @@ export function projectDirOf(file: string): string | undefined {
   }
 }
 
+/** A path setting as typed, with a leading `~`, `${userHome}` and `${workspaceFolder}` expanded, as VS Code's own path
+ * settings and the Python extension's expand them; the OS would read them as part of the name. `${workspaceFolder}`
+ * stays as typed when there is no folder. */
+export function expandPath(setting: string, folder?: string, home = os.homedir()): string {
+  const m = /^~(?:[/\\]|$)/.exec(setting);
+  const out = m ? path.join(home, setting.slice(m[0].length)) : setting;
+  return out.replace(/\$\{userHome\}/g, home).replace(/\$\{workspaceFolder\}/g, (v) => folder ?? v);
+}
+
 /** `setting`, else the first dbt that exists: the project's or workspace's virtualenv, then where installers put it
  * (VS Code started from the Dock may not have them on PATH), else plain `dbt` from PATH. */
 export function findDbt(setting: string, dirs: string[], platform = process.platform, home = os.homedir()): string {
