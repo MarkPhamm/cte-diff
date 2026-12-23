@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { compile, debug, envFor, findDbt, parseEnv, show } from "../src/dbt.ts";
+import { compile, debug, envFor, expandPath, findDbt, parseEnv, show } from "../src/dbt.ts";
 
 test("parseEnv reads the usual .env shapes", () => {
   const env = parseEnv(`# profile values
@@ -35,6 +35,34 @@ test("findDbt: the setting wins, else plain dbt when nothing is installed where 
   assert.equal(findDbt("/x/dbt", []), "/x/dbt");
   const none = path.join(import.meta.dirname, "no-such-home");
   assert.equal(findDbt("", [none], "linux", none).endsWith("dbt"), true);
+});
+
+test("expandPath: ~, ${userHome} and ${workspaceFolder} in a path setting expand, as VS Code's own path settings do", () => {
+  const home = path.join(path.sep, "home", "ana");
+  const folder = path.join(path.sep, "work", "analytics");
+  assert.equal(expandPath("~/.local/bin/dbt", folder, home), path.join(home, ".local/bin/dbt"));
+  assert.equal(expandPath("~", folder, home), home);
+  assert.equal(expandPath("~\\dbt\\dbt.exe", folder, home), path.join(home, "dbt\\dbt.exe"));
+  assert.equal(expandPath("${userHome}/venvs/dbt/bin/dbt", folder, home), `${home}/venvs/dbt/bin/dbt`);
+  assert.equal(expandPath("${workspaceFolder}/.venv/bin/dbt", folder, home), `${folder}/.venv/bin/dbt`);
+  assert.equal(expandPath("${workspaceFolder}/.venv/bin/dbt", undefined, home), "${workspaceFolder}/.venv/bin/dbt", "no folder: left as typed");
+  assert.equal(expandPath("/opt/dbt/~/dbt", folder, home), "/opt/dbt/~/dbt", "only a leading ~");
+  assert.equal(expandPath("~ana/dbt", folder, home), "~ana/dbt", "another user's ~name is left alone");
+  assert.equal(expandPath("", folder, home), "");
+});
+
+test("a dbtPath under ~ runs that dbt", async (t) => {
+  if (process.platform === "win32") return t.skip("a shell script stands in for dbt");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cte-diff-home-"));
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "cte-diff-project-"));
+  const dbt = path.join(home, "dbt");
+  fs.writeFileSync(dbt, '#!/bin/sh\necho \'{"show": [{"a": 1}]}\'\n', { mode: 0o755 });
+  try {
+    assert.deepEqual(await show("select 1 as a", { dbt: findDbt(expandPath("~/dbt", project, home), [project]), projectDir: project, limit: 1 }), [{ a: 1 }]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
+  }
 });
 
 test("envFor never makes a copy's own profiles.yml the profile, unless the user set DBT_PROFILES_DIR", () => {

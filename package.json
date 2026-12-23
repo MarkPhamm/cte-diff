@@ -433,13 +433,13 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "Path to the `dbt` executable. Empty: the project's or workspace's `.venv`, then `~/.local/bin`, Homebrew, else `dbt` on `PATH`."
+          "markdownDescription": "Path to the `dbt` executable. `~` and `${workspaceFolder}` expand. Empty: the project's or workspace's `.venv`, then `~/.local/bin`, Homebrew, else `dbt` on `PATH`."
         },
         "cteDiff.projectDir": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "markdownDescription": "The dbt project to run queries in, relative to the workspace folder. Empty: the project holding the file, else the one in the workspace (asked once when there are several)."
+          "markdownDescription": "The dbt project to run queries in, relative to the workspace folder. `~` and `${workspaceFolder}` expand. Empty: the project holding the file, else the one in the workspace (asked once when there are several)."
         },
         "cteDiff.target": {
           "type": "string",
