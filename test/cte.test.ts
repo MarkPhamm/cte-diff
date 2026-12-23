@@ -56,6 +56,37 @@ select * from c`;
   );
 });
 
+test("a CTE defined in each branch of an {% if %} block keeps every definition, whichever branch renders", () => {
+  const sql = `with a as (select 1 as x),
+{% if var('x', false) %}
+b as (select x from a),
+{% elif var('y', false) %}
+c0 as (select 3 as x),
+b as (select x from c0),
+{% else %}
+b as (select 2 as x),
+{% endif %}
+c as (select * from b)
+select * from c`;
+  assert.equal(
+    cteQuery(sql, "b"),
+    "with a as (select 1 as x),\n{% if var('x', false) %}\nb as (select x from a){% elif var('y', false) %}\nc0 as (select 3 as x),\nb as (select x from c0){% else %}\nb as (select 2 as x)\n{% endif %}\nselect * from b",
+  );
+  assert.equal(cteQuery(sql, "B"), cteQuery(sql, "b"), "either entry in the sidebar runs the same query");
+  // A second definition outside the block is not an alternative: only the first counts, as before.
+  const twice = "with b as (select 1 as x), {% if y %} z as (select 2) {% else %} b as (select 3 as x) {% endif %} select * from b";
+  assert.equal(cteQuery(twice, "b"), "with b as (select 1 as x)\nselect * from b");
+  const nested = `with h as (
+  with a as (select 1 as x),
+  {% if x %} b as (select x from a), {% else %} b as (select 2 as x), {% endif %}
+  c as (select * from b) select * from c
+) select * from h`;
+  assert.equal(
+    cteQuery(nested, "b", ["h"]),
+    "with h as (\n  with a as (select 1 as x),\n  {% if x %} b as (select x from a){% else %} b as (select 2 as x)\n{% endif %}\nselect * from b)\nselect * from h",
+  );
+});
+
 test("a CTE of a query wrapped in parentheses closes each wrapper", () => {
   const body = "with orders as (select 7 as id) select * from orders";
   assert.equal(cteQuery(body, "orders"), "with orders as (select 7 as id)\nselect * from orders");

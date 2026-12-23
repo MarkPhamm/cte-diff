@@ -334,7 +334,8 @@ export function cteQuery(sql: string, name?: string, path: string[] = []): strin
   const names = [...found.holders, found.cte].map((c) => c.name);
   let tail = "";
   for (let i = names.length - 1; i > 0; i--) tail += `\nselect * from ${names[i]})`;
-  const kept = sql.slice(0, found.cte.bodyEnd);
+  const holder = found.holders.at(-1);
+  const kept = withAlternatives(sql, holder ? innerCtes(sql, holder) : parse(sql).ctes, found.cte);
   // `(with ...)`: the query wrapped in parentheses keeps them, so each one opened before the WITH closes at the end.
   let wraps = 0;
   for (const t of tokens(sql.slice(0, parse(sql).withStart))) if (t.text === "(") wraps++;
@@ -342,6 +343,34 @@ export function cteQuery(sql: string, name?: string, path: string[] = []): strin
   // inside the innermost one, and only the blocks opened within it close first.
   const { inner, outer } = closersAround(kept);
   return withoutSnapshotTags(`${kept}${endTags(inner)}${tail}\nselect * from ${names[0]}${")".repeat(wraps)}${endTags(outer)}`);
+}
+
+/** `sql` up to the end of `cte`'s body, plus each later definition of the same name in an `{% elif %}` or `{% else %}`
+ * branch of the block that holds it, as in `{% if dev %} b as (... limit 100), {% else %} b as (...), {% endif %}`:
+ * each branch keeps its text up to that definition, so whichever branch Jinja renders defines the CTE. `ctes` are
+ * the CTEs of the WITH that `cte` is in. */
+function withAlternatives(sql: string, ctes: Cte[], cte: Cte): string {
+  const tags = [...tokens(sql)].flatMap((t) => {
+    const b = blockTag(t);
+    return b ? [{ ...b, start: t.start }] : [];
+  });
+  let kept = sql.slice(0, cte.bodyEnd);
+  let prev = cte;
+  for (const next of ctes.filter((c) => c.start > cte.start && sameName(c.name, cte.name))) {
+    // The `{% elif %}` or `{% else %}` of the block that holds `prev`, last before `next`; none when that block ends first.
+    let depth = 0;
+    let branch: number | undefined;
+    for (const t of tags) {
+      if (t.start < prev.bodyEnd || t.start > next.start) continue;
+      if (t.role === "open") depth++;
+      else if (t.role === "mid" && depth === 0) branch = t.start;
+      else if (t.role === "end" && depth-- === 0) return kept;
+    }
+    if (branch === undefined) return kept;
+    kept += sql.slice(branch, next.bodyEnd);
+    prev = next;
+  }
+  return kept;
 }
 
 /** The Jinja blocks `kept` leaves open, innermost first, split at the innermost `{% call %}` or `{% filter %}`: those
