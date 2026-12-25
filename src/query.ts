@@ -249,10 +249,11 @@ export function readComparison(rows: Row[]): Comparison {
 
 /** The rows from `dbt show --output json`'s stdout, a number a double would round kept as its digits, and a NaN or
  * infinite float as the text dbt-core prints for it (`NaN`, `Infinity`, `-Infinity`): dbt Fusion prints a JSON array on a line of its own; dbt-core
- * prints `{"node": ..., "show": [...]}`, possibly over several lines. Log lines around it are ignored, and so is what
+ * prints `{"node": ..., "show": [...]}`, possibly over several lines, after a log time stamp when run without -q. Log lines around it are ignored, and so is what
  * the model's `{{ print() }}` wrote before it: dbt-core's show object wins, else Fusion's last array of rows. */
 export function parseShow(stdout: string): Row[] | undefined {
-  const lines = stdout.split(/\r?\n/);
+  // Without -q, dbt-core prints the show object as a log line, after a time stamp (and a colour reset): `12:00:00  {`.
+  const lines = stdout.split(/\r?\n/).map((l) => l.replace(/^(?:\x1b\[[\d;]*m)*\d\d:\d\d:\d\d(?:\.\d+)?\s+(?=[[{])/, ""));
   let rows: Row[] | undefined;
   for (let i = 0; i < lines.length; i++) {
     const c = lines[i].trimStart()[0];
