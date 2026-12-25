@@ -827,3 +827,14 @@ test("a CTE named with a non-ASCII letter is found, with the CTEs after it", () 
   const v2 = sql.replace("select 1 as id", "select 2 as id");
   assert.deepEqual(compareCtes(sql, v2).map((s) => s.status), ["changed", "affected", "affected", "affected", "affected"]);
 });
+
+test("a BigQuery triple-quoted string with a lone quote does not hide the CTEs", () => {
+  const sql = "with orders as (\n    select order_id, '''Customer's first order''' as label from {{ ref('stg_orders') }}\n),\nfinal as (\n    select * from orders\n)\nselect * from final";
+  assert.deepEqual(names(sql), ["orders", "final"]);
+  assert.equal(cteQuery(sql, "orders"), "with orders as (\n    select order_id, '''Customer's first order''' as label from {{ ref('stg_orders') }}\n)\nselect * from orders");
+  assert.deepEqual(names("with a as (select regexp_extract(x, r'''don't (\\w+)''') as w from t), b as (select * from a) select * from b"), ["a", "b"]);
+  assert.deepEqual(names('with a as (select """say "hi (now""" as s), b as (select * from a) select * from b'), ["a", "b"]);
+  // A doubled quote in standard SQL still reads as one: '''' is a string holding a quote.
+  assert.deepEqual(names("with a as (select '''' || name || '''' as q, '''x''' as y from t), b as (select * from a) select * from b"), ["a", "b"]);
+  assert.deepEqual(names("with a as (select replace(name, '''', '') as n from t), b as (select * from a) select * from b"), ["a", "b"]);
+});

@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A BigQuery model with a triple-quoted string that holds an apostrophe, such as `'''Customer's first order'''` or `r'''don't (\w+)'''`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, the parser read the apostrophe as the end of the string and found no CTEs.
 - **Compare Compiled SQL** works on dbt-core 1.5 to 1.7, and so does ⇄ Compare sides on a git diff whose committed side has other macros. Before, both failed with "No such option '--log-format'", because those versions take that option only before the command.
 - ▶ Preview and ⇄ Compare sides work on dbt-core 1.5 to 1.8. Before, every run there failed with "dbt failed without output": those versions print nothing for `dbt show --quiet`, so the extension now runs `dbt show` without `--quiet` when the quiet run brings back no rows.
 - `cteDiff.dbtPath` and `cteDiff.projectDir` expand a leading `~`, `${userHome}` and `${workspaceFolder}`, as VS Code's own path settings do, so `"~/.local/bin/dbt"` or `"${workspaceFolder}/.venv/bin/dbt"` runs that dbt. Before, the path went to the OS as typed, and every preview failed with "dbt not found" although the file was there.

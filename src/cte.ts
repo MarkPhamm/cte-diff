@@ -75,6 +75,20 @@ function quoteEnd(sql: string, from: number): number | undefined {
   return sql[plain - 2] === "\\" && sqlFollows ? plain : escaped;
 }
 
+/** Offset past a BigQuery triple-quoted string opened at `from`, `'''…'''` or `"""…"""`, which can hold a lone quote, as
+ * in `'''it's'''`. Undefined when the text reads as standard SQL's doubled quotes (`''''`, `'''x'''`), which quoteEnd
+ * reads to the same end, or when it never closes. */
+function tripleEnd(sql: string, from: number): number | undefined {
+  const q = sql[from];
+  const three = q.repeat(3);
+  if (!sql.startsWith(three, from) || sql[from + 3] === q) return undefined;
+  for (let i = from + 3; i < sql.length; i++) {
+    if (sql[i] === "\\") i++;
+    else if (sql.startsWith(three, i)) return sql.slice(from + 3, i).replaceAll(q + q, "").includes(q) ? i + 3 : undefined;
+  }
+  return undefined;
+}
+
 /** `//` between two operands is DuckDB integer division; otherwise a Snowflake comment. A comment can start like an
  * operand (`// 2026 migration`), so the rest of the line must also read as SQL: no `(` left open, no string left open.
  * A word after a CTE's closing `)` stays a comment, as in `) // final CTE` between two CTEs; after the `)` of a call or
@@ -140,6 +154,10 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
         yield { kind: "jinja", text: sql.slice(start, end), start, end, block: true };
         i = end;
       }
+    } else if ((c === "'" || c === '"') && tripleEnd(sql, i) !== undefined) {
+      const end = tripleEnd(sql, i)!;
+      if (withStrings) yield { kind: "string", text: sql.slice(i, end), start: i, end };
+      i = end;
     } else if (two === "$$") {
       const end = skipTo("$$", i + 2);
       if (withStrings) yield { kind: "string", text: sql.slice(i, end), start: i, end };
