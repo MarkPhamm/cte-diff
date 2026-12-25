@@ -162,15 +162,24 @@ function runDbt(args: string[], o: Omit<ShowOptions, "limit">, signal?: AbortSig
   });
 }
 
-/** The rows of `sql`. */
+/** dbt executables whose `show -q` printed no rows: before dbt-core 1.9, quiet mode drops the rows with the logs. */
+const quietHidesRows = new Set<string>();
+
+/** The rows of `sql`. Runs `show -q`, which keeps dbt's logs out of the output; when a run succeeds with no rows to
+ * read, as on dbt-core 1.5 to 1.8, it runs again without `-q`, and so does every later run of that dbt. */
 export function show(sql: string, o: ShowOptions, signal?: AbortSignal): Promise<Row[]> {
-  const args = ["show", "-q", "--inline", sql, "--output", "json", "--limit", String(o.limit), ...settingArgs(o)];
-  o.log?.(`$ cd ${o.projectDir} && ${o.dbt} ${["show -q --inline <sql> --output json --limit", o.limit, ...settingArgs(o)].join(" ")}\n${sql}\n`);
+  const quiet = !quietHidesRows.has(o.dbt) ? ["-q"] : [];
+  const args = ["show", ...quiet, "--inline", sql, "--output", "json", "--limit", String(o.limit), ...settingArgs(o)];
+  o.log?.(`$ cd ${o.projectDir} && ${o.dbt} ${["show", ...quiet, "--inline <sql> --output json --limit", o.limit, ...settingArgs(o)].join(" ")}\n${sql}\n`);
   // shortcut: the SQL is one command-line argument, which Linux caps at 128 KiB and Windows at ~32K characters for the
   // whole command line; run it from a temp model file if models that big are common.
   return runDbt(args, o, signal).then(({ stdout, stderr, failed }) => {
     const rows = failed ? undefined : parseShow(stdout);
     if (rows) return rows;
+    if (!failed && quiet.length) {
+      quietHidesRows.add(o.dbt);
+      return show(sql, o, signal);
+    }
     throw new Error(dbtError(stdout, stderr));
   });
 }

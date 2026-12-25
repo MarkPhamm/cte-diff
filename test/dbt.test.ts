@@ -103,6 +103,30 @@ test("show, compile and debug end with --target and cteDiff.dbtArgs", async () =
   }
 });
 
+test("show reads the rows from a dbt-core before 1.9, whose show -q prints nothing", async (t) => {
+  if (process.platform === "win32") return t.skip("a script stands in for dbt");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cte-diff-"));
+  try {
+    // A fake dbt 1.8: with -q it prints nothing; without, the rows come as a log line, after a timestamp.
+    const dbt = path.join(dir, "dbt");
+    const calls = path.join(dir, "calls");
+    const script = `require("fs").appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+if (!process.argv.includes("-q")) console.log('\\x1b[0m02:11:28  Running with dbt=1.8.8\\n\\x1b[0m02:11:28  {\\n  "show": [\\n    {\\n      "a": 1\\n    }\\n  ]\\n}');`;
+    fs.writeFileSync(dbt, `#!${process.execPath}\n${script}\n`, { mode: 0o755 });
+    const o = { dbt, projectDir: dir, limit: 5 };
+    assert.deepEqual(await show("select 1 as a", o), [{ a: 1 }]);
+    assert.deepEqual(await show("select 1 as a", o), [{ a: 1 }]);
+    const runs = fs.readFileSync(calls, "utf8").trim().split("\n");
+    assert.deepEqual(
+      runs.map((r) => r.includes("-q")),
+      [true, false, false],
+      "tries -q once, then runs this dbt without it",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
 test("debug stops a show still running, and says when dbt isn't found", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cte-diff-"));
   try {
