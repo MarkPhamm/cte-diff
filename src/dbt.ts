@@ -135,13 +135,18 @@ let running: ChildProcess | undefined;
 
 /** dbt's output for `args`, run in the project. A new call kills the one still running: dbt runs in one project share
  * target/, and the user has moved on anyway. */
-function runDbt(args: string[], o: Omit<ShowOptions, "limit">, signal?: AbortSignal): Promise<{ stdout: string; stderr: string; failed: boolean }> {
+function runDbt(
+  args: string[],
+  o: Omit<ShowOptions, "limit">,
+  signal?: AbortSignal,
+  env?: Record<string, string>,
+): Promise<{ stdout: string; stderr: string; failed: boolean }> {
   if (signal?.aborted) return Promise.reject(new Error("Cancelled")); // before it kills a newer run's dbt
   running?.kill();
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
-      child = execFile(o.dbt, args, { cwd: o.projectDir, env: envFor(o.projectDir, o.profileDir), maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+      child = execFile(o.dbt, args, { cwd: o.projectDir, env: { ...envFor(o.projectDir, o.profileDir), ...env }, maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (running === child) running = undefined;
         o.log?.(stderr.trim() ? `${stdout}\n${stderr}` : stdout);
         if (signal?.aborted || child.killed) return reject(new Error("Cancelled"));
@@ -184,14 +189,25 @@ export function show(sql: string, o: ShowOptions, signal?: AbortSignal): Promise
   });
 }
 
+/** dbt executables that take `--log-format` only before the subcommand, as dbt-core 1.5 to 1.7 do: they get
+ * DBT_LOG_FORMAT instead. */
+const logFormatGlobal = new Set<string>();
+
 /** The SQL dbt renders for `sql`: Jinja, refs, sources and macros resolved, with nothing run on the warehouse. It
- * parses the whole project, as show does, so the same failures apply. */
+ * parses the whole project, as show does, so the same failures apply. A dbt that rejects `--log-format` after the
+ * subcommand runs again with DBT_LOG_FORMAT, as does every later compile with that dbt. */
 export function compile(sql: string, o: Omit<ShowOptions, "limit">, signal?: AbortSignal): Promise<string> {
-  const args = ["compile", "--inline", sql, "--log-format", "json", ...settingArgs(o)];
-  o.log?.(`$ cd ${o.projectDir} && ${o.dbt} ${["compile --inline <sql> --log-format json", ...settingArgs(o)].join(" ")}\n${sql}\n`);
-  return runDbt(args, o, signal).then(({ stdout, stderr }) => {
+  const global = logFormatGlobal.has(o.dbt);
+  const flag = global ? [] : ["--log-format", "json"];
+  const args = ["compile", "--inline", sql, ...flag, ...settingArgs(o)];
+  o.log?.(`$ cd ${o.projectDir} && ${global ? "DBT_LOG_FORMAT=json " : ""}${o.dbt} ${["compile --inline <sql>", ...flag, ...settingArgs(o)].join(" ")}\n${sql}\n`);
+  return runDbt(args, o, signal, global ? { DBT_LOG_FORMAT: "json" } : undefined).then(({ stdout, stderr }) => {
     const compiled = parseCompiled(stdout);
     if (compiled !== undefined) return compiled;
+    if (!global && /No such option '--log-format'/.test(stderr)) {
+      logFormatGlobal.add(o.dbt);
+      return compile(sql, o, signal);
+    }
     throw new Error(dbtError(stdout, stderr));
   });
 }

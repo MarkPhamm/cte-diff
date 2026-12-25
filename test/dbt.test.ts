@@ -127,6 +127,35 @@ if (!process.argv.includes("-q")) console.log('\\x1b[0m02:11:28  Running with db
   }
 });
 
+test("compile runs on a dbt-core before 1.8, which takes --log-format only before the subcommand", async (t) => {
+  if (process.platform === "win32") return t.skip("a script stands in for dbt");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cte-diff-"));
+  try {
+    // A fake dbt 1.7: compile rejects --log-format, and reads DBT_LOG_FORMAT.
+    const dbt = path.join(dir, "dbt");
+    const calls = path.join(dir, "calls");
+    const script = `require("fs").appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+if (process.argv.includes("--log-format")) {
+  console.error("Usage: dbt compile [OPTIONS]\\nTry 'dbt compile --help' for help.\\n\\nError: No such option '--log-format'.");
+  process.exit(2);
+}
+if (process.env.DBT_LOG_FORMAT === "json") console.log(JSON.stringify({ data: { compiled: "select 1" }, info: { level: "info" } }));
+else console.log("02:11:28  Compiled inline node is:");`;
+    fs.writeFileSync(dbt, `#!${process.execPath}\n${script}\n`, { mode: 0o755 });
+    const o = { dbt, projectDir: dir };
+    assert.equal(await compile("select 1", o), "select 1");
+    assert.equal(await compile("select 1", o), "select 1");
+    const runs = fs.readFileSync(calls, "utf8").trim().split("\n");
+    assert.deepEqual(
+      runs.map((r) => r.includes("--log-format")),
+      [true, false, false],
+      "tries --log-format once, then runs this dbt with DBT_LOG_FORMAT",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
 test("debug stops a show still running, and says when dbt isn't found", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cte-diff-"));
   try {
