@@ -17,6 +17,9 @@ export interface Parsed {
   /** Offset of the top-level `with`, or -1 when the query has none. */
   withStart: number;
   ctes: Cte[];
+  /** CTEs whose name a `{{ }}` writes, as in a `{% for %}` loop: `name` is the name as written, `{{ s }}_orders`. They
+   * aren't in `ctes`: no query names them as written. */
+  templated: Cte[];
   /** Offset of the first token after the WITH's CTEs, Jinja-named ones included: where the query that follows them
    * starts. Undefined without a WITH, or when nothing follows. */
   queryStart?: number;
@@ -262,9 +265,10 @@ export function parse(sql: string): Parsed {
 
   let t = next();
   while (t?.text === "(") t = next(); // `(with ...)` wrapped in parentheses
-  if (!isWord(t, "with")) return { withStart: -1, ctes: [] };
+  if (!isWord(t, "with")) return { withStart: -1, ctes: [], templated: [] };
   const withStart = t!.start;
   const ctes: Cte[] = [];
+  const templated: Cte[] = [];
   let queryStart: number | undefined;
   t = next();
   if (isWord(t, "recursive")) t = next();
@@ -280,6 +284,9 @@ export function parse(sql: string): Parsed {
       while (sql.startsWith("{{", name.end) && t?.kind === "word" && !isWord(t, "as")) t = next(); // `pre_{{ x }}_post`
       jinja ||= sql.startsWith("{{", name.end);
     }
+    // Where a Jinja-written name starts (at its first `{{`) and ends (before what follows it).
+    const written = sql.startsWith("}}", name.start - 2) || isWord(name, "as") ? sql.lastIndexOf("{{", name.start) : name.start;
+    const writtenName = sql.slice(written, t?.start ?? name.end).trim();
     if (t?.text === "(") {
       if (skipGroup() === undefined) break; // column list: `name (a, b) as (...)`
       t = next();
@@ -294,12 +301,13 @@ export function parse(sql: string): Parsed {
     const bodyEnd = skipGroup();
     if (bodyEnd === undefined) break;
     if (!jinja) ctes.push({ name: name.text, start: name.start, end: name.end, bodyStart, bodyEnd });
+    else templated.push({ name: writtenName, start: written, end: written + writtenName.length, bodyStart, bodyEnd });
     t = next();
     queryStart = t?.start;
     if (t?.text !== ",") break;
     t = next();
   }
-  return { withStart, ctes, queryStart };
+  return { withStart, ctes, templated, queryStart };
 }
 
 /** The CTEs of `cte`'s own WITH, when its body starts with one, with offsets in `sql`. */
@@ -1138,14 +1146,33 @@ export function compareCtes(left: string, right: string): CteStatus[] {
       const tags = token.kind === "jinja" ? [token.text] : token.kind === "string" ? tagsIn(token.text) : [];
       return tags.some((tag) => vars.some((v) => mentions(tag, v)));
     });
+  // The names a changed Jinja-named CTE can render to: `{{ s }}_orders` matches `paid_orders` and `open_orders`.
+  const patterns: RegExp[] = [];
   const statusOf = (dirty: Set<string>, changed: boolean, from: number, to: number): Status =>
-    changed ? "changed" : usesVar(from, to) || [...reads(from, to)].some((w) => dirty.has(w)) ? "affected" : "same";
+    changed ? "changed" : usesVar(from, to) || [...reads(from, to)].some((w) => dirty.has(w) || patterns.some((p) => p.test(w))) ? "affected" : "same";
+  const pattern = (written: string) =>
+    new RegExp(`^${written.split(/{{.*?}}/s).map((part) => norm(part).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\w*")}$`, "i");
+  // A Jinja-named CTE isn't listed, but one that is new, gone or changed, or that reads a dirty name, makes whatever
+  // reads a name it can render to affected. They are taken in source order, before the CTEs after them.
+  const key = (sql: string, c: Cte) => text(sql, c.start, c.end);
+  const leftLoops = lp.templated.filter((c) => !rp.templated.some((x) => key(right, x) === key(left, c)));
+  for (const c of leftLoops) patterns.push(pattern(c.name));
+  const loops = [...rp.templated];
+  const loopsBefore = (at: number, dirty: Set<string>) => {
+    while (loops.length && loops[0].start < at) {
+      const c = loops.shift()!;
+      const old = lp.templated.find((x) => key(left, x) === key(right, c));
+      const status = old ? statusOf(dirty, text(left, old.end, old.bodyEnd) !== text(right, c.end, c.bodyEnd), c.end, c.bodyEnd) : "added";
+      if (status !== "same") patterns.push(pattern(c.name));
+    }
+  };
   // `dirty`: names, from outer WITHs too, that are changed, added, removed or affected; whatever reads them is affected.
-  const compareList = (l: Cte[], r: Cte[], dirty: Set<string>): CteStatus[] => {
+  const compareList = (l: Cte[], r: Cte[], dirty: Set<string>, top = false): CteStatus[] => {
     const out: CteStatus[] = [];
     const removed = l.filter((c) => !r.some((x) => sameName(x.name, c.name)));
     for (const c of removed) dirty.add(norm(c.name));
     for (const c of r) {
+      if (top) loopsBefore(c.start, dirty);
       const old = l.find((x) => sameName(x.name, c.name));
       const status = old ? statusOf(dirty, text(left, old.end, old.bodyEnd) !== text(right, c.end, c.bodyEnd), c.end, c.bodyEnd) : "added";
       // Its own WITH sees the CTEs before it, not itself.
@@ -1162,7 +1189,8 @@ export function compareCtes(left: string, right: string): CteStatus[] {
     return out;
   };
   const dirty = new Set<string>();
-  const out = compareList(l, r, dirty);
+  const out = compareList(l, r, dirty, true);
+  loopsBefore(right.length, dirty);
   const whole: CteStatus = { status: statusOf(dirty, finalText(left, l) !== finalText(right, r), r.at(-1)?.bodyEnd ?? 0, right.length) };
   if (l.length && r.length && text(left, 0, lp.withStart) !== text(right, 0, rp.withStart)) whole.jinjaChanged = true;
   out.push(whole);

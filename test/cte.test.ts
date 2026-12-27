@@ -857,3 +857,15 @@ test("a branch or subquery keeps the {% set %} and the {% for %} CTEs between th
     "with a as (select 1 v),\n{% for s in ['x', 'y'] %}\n{{ s }}_a as (select v from a){% if not loop.last %},{% endif %}\n{% endfor %}\nselect v from x_a",
   );
 });
+
+test("compareCtes: a change in a CTE a {% for %} loop writes marks the CTEs that read it affected", () => {
+  const sql = (where: string, base = "select * from t") =>
+    `with base as (${base}),\n{% for s in ['paid', 'open'] %}\n{{ s }}_orders as (select id from base where s = '{{ s }}'${where}),\n{% endfor %}\n` +
+    "other as (select 1 from base_orders_x),\nu as (select id from paid_orders union all select id from open_orders)\nselect * from u";
+  const names = (l: string, r: string) => compareCtes(l, r).map((c) => `${c.name ?? "query"}:${c.status}`);
+  assert.deepEqual(names(sql(""), sql("")), ["base:same", "other:same", "u:same", "query:same"]);
+  assert.deepEqual(names(sql(""), sql(" and id > 0")), ["base:same", "other:same", "u:affected", "query:affected"], "a name the loop can't write isn't affected");
+  assert.deepEqual(names(sql(""), sql("", "select * from t2")), ["base:changed", "other:same", "u:affected", "query:affected"], "the loop reads base");
+  const gone = "with base as (select * from t),\nother as (select 1 from base_orders_x),\nu as (select id from paid_orders union all select id from open_orders)\nselect * from u";
+  assert.deepEqual(names(sql(""), gone), ["base:same", "other:same", "u:affected", "query:affected"], "the loop is gone");
+});
