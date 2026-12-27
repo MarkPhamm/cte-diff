@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A `with recursive` CTE no longer shows ▶ Preview branch above its recursive member, the branch that reads the CTE itself, such as `select n + 1 from nums`. That branch runs only inside the recursion, so its preview always failed with "Table with name nums does not exist". The anchor branch and ▶ Preview of the CTE still work.
 - The sidebar marks the CTEs that read a CTE a `{% for %}` loop writes, such as `{{ s }}_payments as (...)`, as **reads a changed CTE** when that CTE changes, is added or removed, or reads a changed CTE itself, and the whole query with them. Before, a change inside the loop left every CTE and the whole query unmarked.
 - ▶ Preview branch and ▶ Preview subquery inside a CTE keep a `{% set %}` written between the CTEs before it, and the CTEs a `{% for %}` loop writes there. Before, the preview dropped them: a branch such as `where status = '{{ wanted }}'` silently showed no rows, and one that read a loop's CTE failed with "Table with name success_payments does not exist".
 - A BigQuery model with a triple-quoted string that holds an apostrophe, such as `'''Customer's first order'''` or `r'''don't (\w+)'''`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, the parser read the apostrophe as the end of the string and found no CTEs.

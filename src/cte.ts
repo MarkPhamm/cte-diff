@@ -998,10 +998,28 @@ const SET_OPS = new Set(["union", "intersect", "except", "minus"]);
 const SET_OP_MODIFIERS = new Set(["all", "distinct", "by", "name"]);
 const SET_TAIL = new Set(["order", "limit", "fetch", "offset"]);
 
-/** Every branch of every set operation, in source order. A branch in parentheses is left to its subquery preview. */
+/** Every branch of every set operation, in source order. A branch in parentheses is left to its subquery preview, and
+ * a recursive CTE's branch that reads that CTE is left out: it runs only inside the recursion. */
 export function branches(sql: string): Branch[] {
-  const { ctes } = parse(sql);
+  const { ctes, withStart } = parse(sql);
   const out: Branch[] = [];
+  // The CTEs of a WITH RECURSIVE, top-level or nested: a branch that reads the one holding it can't run on its own.
+  const isRecursive = (text: string) => /^\s*with\s+recursive\b/i.test(text);
+  const recursive = [
+    ...(withStart >= 0 && isRecursive(sql.slice(withStart)) ? ctes : []),
+    ...nestedCtes(sql).filter((c) => {
+      const holder = findCte(sql, c.path.at(-1)!, c.path.slice(0, -1))?.cte;
+      return holder && isRecursive(sql.slice(holder.bodyStart + 1, holder.bodyEnd));
+    }),
+  ];
+  const readsItself = (start: number, end: number) => {
+    const holder = recursive.filter((c) => c.bodyStart < start && end <= c.bodyEnd).sort((a, b) => b.bodyStart - a.bodyStart)[0];
+    if (!holder) return false;
+    const toks = tokensInRange(sql, start, end);
+    const items: FromItem[] = [];
+    for (let i = 0; i < toks.length; i++) if (isWord(toks[i].token, "from")) parseFromList(toks, i + 1, toks[i].depth, sql, items);
+    return items.some((item) => item.table !== undefined && sameName(item.table, holder.name));
+  };
   for (const block of queryBlocks(sql, subqueries(sql))) {
     let from = block.start;
     // A block's own WITH comes before its branches; the preview hoists it.
@@ -1042,6 +1060,7 @@ export function branches(sql: string): Branch[] {
       p.last = withoutOuterTags(toks, p.first, p.last);
       const start = toks[p.first].token.start;
       const end = toks[p.last].token.end;
+      if (readsItself(start, end)) continue;
       let cte = -1;
       for (let i = 0; i < ctes.length; i++) if (ctes[i].bodyStart < start && end <= ctes[i].bodyEnd) cte = i;
       out.push({ start, end, cte });

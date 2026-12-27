@@ -869,3 +869,14 @@ test("compareCtes: a change in a CTE a {% for %} loop writes marks the CTEs that
   const gone = "with base as (select * from t),\nother as (select 1 from base_orders_x),\nu as (select id from paid_orders union all select id from open_orders)\nselect * from u";
   assert.deepEqual(names(sql(""), gone), ["base:same", "other:same", "u:affected", "query:affected"], "the loop is gone");
 });
+
+test("a recursive CTE's branch that reads the CTE itself has no branch preview", () => {
+  const sql = "with recursive nums(n) as (\n  select 1\n  union all\n  select n + 1 from nums where n < 3\n)\nselect * from nums";
+  assert.deepEqual(branches(sql).map((b) => sql.slice(b.start, b.end)), ["select 1"]);
+  const joined = "with recursive tree as (select id from t where parent is null union all select t.id from t join tree on t.parent = tree.id) select * from tree";
+  assert.deepEqual(branches(joined).map((b) => joined.slice(b.start, b.end)), ["select id from t where parent is null"]);
+  const nested = "with c as (with recursive r as (select 1 n union all select n + 1 from r where n < 3) select * from r) select * from c";
+  assert.deepEqual(branches(nested).map((b) => nested.slice(b.start, b.end)), ["select 1 n"]);
+  const plain = "with nums as (select 1 n union all select 2 from other) select * from nums";
+  assert.equal(branches(plain).length, 2, "a WITH that isn't recursive keeps both");
+});
