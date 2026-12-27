@@ -17,6 +17,9 @@ export interface Parsed {
   /** Offset of the top-level `with`, or -1 when the query has none. */
   withStart: number;
   ctes: Cte[];
+  /** Offset of the first token after the WITH's CTEs, Jinja-named ones included: where the query that follows them
+   * starts. Undefined without a WITH, or when nothing follows. */
+  queryStart?: number;
 }
 
 interface Token {
@@ -262,9 +265,11 @@ export function parse(sql: string): Parsed {
   if (!isWord(t, "with")) return { withStart: -1, ctes: [] };
   const withStart = t!.start;
   const ctes: Cte[] = [];
+  let queryStart: number | undefined;
   t = next();
   if (isWord(t, "recursive")) t = next();
   while (t && (t.kind === "word" || t.kind === "quoted")) {
+    queryStart = t.start;
     const name = t;
     // A name that a {{ }} expression writes, whole or in part (`{{ status }}_orders` in a {% for %} loop), is not a CTE
     // as written, so it is left out; the CTEs after it still count.
@@ -290,10 +295,11 @@ export function parse(sql: string): Parsed {
     if (bodyEnd === undefined) break;
     if (!jinja) ctes.push({ name: name.text, start: name.start, end: name.end, bodyStart, bodyEnd });
     t = next();
+    queryStart = t?.start;
     if (t?.text !== ",") break;
     t = next();
   }
-  return { withStart, ctes };
+  return { withStart, ctes, queryStart };
 }
 
 /** The CTEs of `cte`'s own WITH, when its body starts with one, with offsets in `sql`. */
@@ -881,15 +887,18 @@ function leadingText(sql: string): string {
 
 /** The top-level CTEs a subquery can read, plus any WITHs of the blocks around it, as one WITH clause. */
 function previewPrefix(sql: string, ctes: Cte[], cteIndex: number, blocks: Block[], target: number): string {
-  const { withStart } = parse(sql);
+  const { withStart, queryStart } = parse(sql);
   const kept = cteIndex >= 0 ? cteIndex : ctes.length;
-  const leading = withStart >= 0 ? sql.slice(0, withStart) : leadingText(sql);
+  let leading = withStart >= 0 ? sql.slice(0, withStart) : leadingText(sql);
   const parts: string[] = [];
   let recursive = false;
-  if (kept > 0 && withStart >= 0) {
-    const top = sql.slice(withStart, ctes[kept - 1].bodyEnd);
+  if (withStart >= 0) {
+    const top = topCtes(sql, withStart, kept > 0 ? ctes[kept - 1].bodyEnd : undefined, cteIndex >= 0 ? ctes[cteIndex].start : queryStart, cteIndex >= 0);
     recursive = /^\s*with\s+recursive\b/i.test(top);
-    parts.push(stripWith(top));
+    const own = stripWith(top);
+    // Only Jinja, such as a `{% set %}` before the first CTE: it goes before the WITH.
+    if (tokensInRange(own, 0, own.length).some(({ token }) => token.kind !== "jinja")) parts.push(own);
+    else if (own.trim()) leading += `${leading && !leading.endsWith("\n") ? "\n" : ""}${own.trim()}\n`;
   }
   const chain: number[] = [];
   // The target's own WITH stays in the query; only the blocks around it are hoisted, so it can read their CTEs.
@@ -910,6 +919,29 @@ function previewPrefix(sql: string, ctes: Cte[], cteIndex: number, blocks: Block
   }
   const withClause = parts.length ? `with ${recursive ? "recursive " : ""}${parts.join(",\n")}\n` : "";
   return `${leading}${leading && !leading.endsWith("\n") ? "\n" : ""}${withClause}`;
+}
+
+/** The top-level WITH's text that a query inside it can read: its CTEs before `cut` (the CTE holding that query, or
+ * where the query after the CTEs starts), from `with`. `prevEnd` is where the last listed CTE before `cut` ends. When
+ * only a comma and Jinja block tags lie between the two, the text stops at `prevEnd`, and a block left open closes
+ * later. Anything else there, a `{% set %}` or CTEs a `{% for %}` loop writes, is kept, less the comma that ends it; a
+ * comma inside a Jinja block can't be cut, so before a CTE (`beforeCte`) a placeholder CTE ends the clause instead.
+ * Empty when nothing is kept. */
+function topCtes(sql: string, withStart: number, prevEnd: number | undefined, cut: number | undefined, beforeCte: boolean): string {
+  const head = prevEnd ?? withStart;
+  if (cut === undefined || cut <= head) return prevEnd === undefined ? "" : sql.slice(withStart, prevEnd);
+  // The parts of the gap that render: SQL, {{ }} and block tags; not comments, `{% set x = 1 %}` or a set block.
+  const from = prevEnd ?? withStart + /^with(?:\s+recursive\b)?/i.exec(sql.slice(withStart))![0].length;
+  const toks = tokensInRange(sql, from, cut).map((p) => p.token);
+  const shown = toks.filter((t) => t.kind !== "jinja" || t.text.startsWith("{{") || blockTag(t));
+  const quiet = toks.every((t) => t.text === "," || blockTag(t));
+  if (quiet) return prevEnd === undefined ? "" : sql.slice(withStart, prevEnd);
+  if (!toks.some((t) => t.kind !== "jinja")) return sql.slice(withStart, cut).trimEnd(); // only a `{% set %}` before the first CTE
+  const last = shown.at(-1)!;
+  if (last.text === ",") return (sql.slice(withStart, last.start) + sql.slice(last.end, cut)).trimEnd();
+  // Before the query after the CTEs, a valid model's WITH already ends without a comma, as `{% if not loop.last %}` does.
+  if (!beforeCte) return sql.slice(withStart, cut).trimEnd();
+  return `${sql.slice(withStart, cut).trimEnd()}\n__cte_diff_end as (select 1)`;
 }
 
 /** The item starting at `at`, or the nearest one on the same line: the text may have shifted since the lens was drawn. */

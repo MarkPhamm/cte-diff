@@ -838,3 +838,22 @@ test("a BigQuery triple-quoted string with a lone quote does not hide the CTEs",
   assert.deepEqual(names("with a as (select '''' || name || '''' as q, '''x''' as y from t), b as (select * from a) select * from b"), ["a", "b"]);
   assert.deepEqual(names("with a as (select replace(name, '''', '') as n from t), b as (select * from a) select * from b"), ["a", "b"]);
 });
+
+test("a branch or subquery keeps the {% set %} and the {% for %} CTEs between the CTEs before it", () => {
+  const set = "with p as (select * from t),\n{% set wanted = 'fail' %}\nf as (select a from p where s = '{{ wanted }}' union all select a from p)\nselect * from f";
+  assert.equal(branchQuery(set, branches(set)[0].start), "with p as (select * from t)\n{% set wanted = 'fail' %}\nselect a from p where s = '{{ wanted }}'");
+  const loop =
+    "with b as (select * from t),\n{% for s in ['x', 'y'] %}\n{{ s }}_b as (select a from b where s = '{{ s }}'),\n{% endfor %}\nu as (select a from x_b union all select a from y_b)\nselect * from u";
+  assert.equal(
+    branchQuery(loop, branches(loop)[1].start),
+    "with b as (select * from t),\n{% for s in ['x', 'y'] %}\n{{ s }}_b as (select a from b where s = '{{ s }}'),\n{% endfor %}\n__cte_diff_end as (select 1)\nselect a from y_b",
+    "the loop's own comma can't be cut, so a placeholder CTE ends the WITH",
+  );
+  const first = "with {% set n = 2 %}\na as (select x from (select {{ n }} as x) s)\nselect * from a";
+  assert.equal(subqueryQuery(first, subqueries(first)[0].start), "{% set n = 2 %}\nselect {{ n }} as x");
+  const last = "with a as (select 1 v),\n{% for s in ['x', 'y'] %}\n{{ s }}_a as (select v from a){% if not loop.last %},{% endif %}\n{% endfor %}\nselect * from t where v in (select v from x_a)";
+  assert.equal(
+    subqueryQuery(last, subqueries(last).at(-1)!.start),
+    "with a as (select 1 v),\n{% for s in ['x', 'y'] %}\n{{ s }}_a as (select v from a){% if not loop.last %},{% endif %}\n{% endfor %}\nselect v from x_a",
+  );
+});
