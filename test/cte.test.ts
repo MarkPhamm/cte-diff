@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { branches, branchQuery, compareCtes, cteQuery, jinjaClosers, modelName, nestedCtes, parse, subqueries, subqueryQuery, thisAsRef } from "../src/cte.ts";
+import { forAdapter } from "../src/query.ts";
 
 const names = (sql: string) => parse(sql).ctes.map((c) => c.name);
+
+/** A preview query as dbt renders it on a warehouse other than DuckDB, where a correlated subquery is cross-joined. */
+const crossed = (q: string) => forAdapter(q, "snowflake");
 
 // The new side of a real review: string literals with commas and parentheses, a comment between CTEs.
 const REVIEW = `with key_tuples as (
@@ -250,6 +254,30 @@ test("a correlated subquery previews with the outer relation it reads", () => {
   assert.match(q, /valid_game\.game_id = renamed\.game_id/);
 });
 
+test("on DuckDB a correlated subquery previews in its own scope, so a column its outer table shares isn't ambiguous", () => {
+  const sql = `select * from {{ ref('stg_orders') }} as o
+where o.order_id in (
+    select order_id from {{ ref('stg_payments') }} as p
+    where p.status = 'fail' and p.order_id = o.order_id
+)`;
+  const [sub] = subqueries(sql);
+  const q = subqueryQuery(sql, sub.start);
+  assert.equal(
+    forAdapter(q, "duckdb"),
+    "select __cte_diff_sub.* from {{ ref('stg_orders') }} as o,\n    lateral (\nselect order_id from {{ ref('stg_payments') }} as p\n    where p.status = 'fail' and p.order_id = o.order_id\n) as __cte_diff_sub",
+  );
+  // BigQuery, Redshift and Snowflake keep the cross join: not all of them take a correlated LATERAL subquery.
+  for (const adapter of ["bigquery", "redshift", "snowflake", "postgres"]) {
+    assert.equal(forAdapter(q, adapter), "select order_id from {{ ref('stg_orders') }} as o, {{ ref('stg_payments') }} as p\n    where p.status = 'fail' and p.order_id = o.order_id");
+  }
+});
+
+test("a correlated subquery with a Jinja tag in it is cross-joined on every warehouse", () => {
+  const sql = "select * from orders o where exists (select 1 from payments p where p.order_id = o.id {% if var('x') %}and p.ok{% endif %})";
+  const [sub] = subqueries(sql);
+  assert.equal(subqueryQuery(sql, sub.start), "select 1 from orders o, payments p where p.order_id = o.id {% if var('x') %}and p.ok{% endif %}");
+});
+
 test("an uncorrelated subquery previews on its own", () => {
   const sql = "select * from orders where id in (select order_id from payments where amount > 0)";
   const [sub] = subqueries(sql);
@@ -276,15 +304,15 @@ test("a subquery preview keeps a nested WITH, and a derived table's outer reads"
 select * from outer_cte`;
   const [exists] = subqueries(nested);
   assert.equal(subqueries(nested).length, 1, "a nested CTE's body is not a subquery");
-  assert.match(subqueryQuery(nested, exists.start), /^with inner_cte as \(select \* from orders\)\nselect 1 from inner_cte i, payments p/);
+  assert.match(crossed(subqueryQuery(nested, exists.start)), /^with inner_cte as \(select \* from orders\)\nselect 1 from inner_cte i, payments p/);
 
   const derived = `with x as (
     select * from orders o, (select * from payments p where p.order_id = o.id) pay
     where exists (select 1 from refunds r where r.id = pay.id)
 ) select * from x`;
   const [table, correlated] = subqueries(derived);
-  assert.equal(subqueryQuery(derived, table.start), "select * from orders o, payments p where p.order_id = o.id");
-  assert.match(subqueryQuery(derived, correlated.start), /^select 1 from orders o,\s+\(select \* from payments p where p\.order_id = o\.id\) pay,\s+refunds r/);
+  assert.equal(crossed(subqueryQuery(derived, table.start)), "select * from orders o, payments p where p.order_id = o.id");
+  assert.match(crossed(subqueryQuery(derived, correlated.start)), /^select 1 from orders o,\s+\(select \* from payments p where p\.order_id = o\.id\) pay,\s+refunds r/);
 });
 
 test("a subquery's own WITH is not hoisted twice", () => {
@@ -294,8 +322,8 @@ test("a subquery's own WITH is not hoisted twice", () => {
 ) select * from x`;
   const [sub] = subqueries(sql);
   const q = subqueryQuery(sql, sub.start);
-  assert.equal(q.match(/with q as/g)?.length, 1, "one WITH q");
-  assert.equal(q, "with q as (select 1 id) select 1 from orders o, q where q.id = o.id");
+  assert.equal(crossed(q).match(/with q as/g)?.length, 1, "one WITH q");
+  assert.equal(crossed(q), "with q as (select 1 id) select 1 from orders o, q where q.id = o.id");
 
   const derived = "select * from (with q as (select 1 id) select * from q) z";
   const [table] = subqueries(derived);
@@ -367,7 +395,7 @@ test("branches in the final query, a nested WITH, a subquery, and other set oper
 test("a correlated branch previews with the outer relation it reads", () => {
   const sql = "select * from orders o where exists (select 1 from a where a.id = o.id union all select 1 from b where b.id = o.id)";
   const [, second] = branches(sql);
-  assert.equal(branchQuery(sql, second.start), "select 1 from orders o, b where b.id = o.id");
+  assert.equal(crossed(branchQuery(sql, second.start)), "select 1 from orders o, b where b.id = o.id");
 });
 
 const NESTED = `{{ config(materialized='table') }}
@@ -454,7 +482,7 @@ test("a union branch and a subquery inside a nested CTE still preview", () => {
   const [, second] = branches(sql);
   assert.equal(branchQuery(sql, second.start), "select 2 id");
   const [sub] = subqueries(sql);
-  assert.match(subqueryQuery(sql, sub.start), /select 1 from i, t where t\.id = i\.id$/);
+  assert.match(crossed(subqueryQuery(sql, sub.start)), /select 1 from i, t where t\.id = i\.id$/);
 });
 
 test("compareCtes: changed, added, removed, and affected downstream", () => {

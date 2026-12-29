@@ -885,6 +885,18 @@ function addFrom(inner: string, outer: string): string {
   return `${inner} from ${outer}`;
 }
 
+/** A correlated subquery with the outer relations it reads. Cross-joined into its own FROM, a bare column such as
+ * `order_id` can name both its own table and an outer one, and the warehouse calls it ambiguous; DuckDB keeps it in its
+ * own scope instead, as a LATERAL subquery whose columns alone are shown. The other warehouses get the cross join: not
+ * all of them take a correlated LATERAL subquery. A subquery holding a Jinja tag always gets the cross join, so the
+ * `{% if %}` that picks the adapter can't split a block. */
+function correlated(inner: string, outer: string[]): string {
+  const crossed = ownLimitWrapped(addFrom(inner, outer.join(",\n    ")));
+  if (inner.includes("{%")) return crossed;
+  const lateral = `select __cte_diff_sub.* from ${outer.join(",\n    ")},\n    lateral (\n${inner}\n) as __cte_diff_sub`;
+  return `{% if target.type == 'duckdb' %}${lateral}{% else %}${crossed}{% endif %}`;
+}
+
 const stripWith = (s: string) => s.replace(/^\s*with\s+(?:recursive\s+)?/i, "");
 
 /** The text before the first thing that isn't Jinja: a model's `config()` block, usually. */
@@ -969,7 +981,7 @@ function blockQuery(sql: string, subs: Subquery[], sub: Subquery): string {
   const blocks = queryBlocks(sql, subs);
   const target = blocks.findIndex((b) => b.start === sub.open + 1 && b.end === sub.close);
   const outer = outerFromItems(sql, sub, blocks);
-  const query = ownLimitWrapped(outer.length ? addFrom(inner, outer.join(",\n    ")) : inner);
+  const query = outer.length ? correlated(inner, outer) : ownLimitWrapped(inner);
   // The CTEs kept before it can sit in a Jinja block, such as `{% if %}` around an optional CTE: it closes before the query.
   const prefix = previewPrefix(sql, ctes, sub.cte, blocks, target);
   const around = closersAround(prefix);
