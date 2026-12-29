@@ -22,7 +22,7 @@ You see what the change did to the data, CTE by CTE, without copying SQL into a 
 
 Every SQL file also gets **▶ Preview** outside a diff. The last button previews the whole query. Outside a diff, the title bar's button is **▶ Preview a CTE…**.
 
-Every subquery gets **▶ Preview subquery** too: an `exists`, `in`, scalar subquery or derived table. A correlated subquery runs with the outer relations it reads, so an outer alias such as `renamed.game_id` resolves as it does in the model. The preview shows the subquery's own select list, not the outer query's rows. It keeps the outer tables, not the outer query's join conditions or other filters, so with several outer tables it can show rows the full query would filter out.
+Every subquery gets **▶ Preview subquery** too: an `exists`, `in`, scalar subquery or derived table. A correlated subquery runs with the outer relations it reads, so an outer alias such as `renamed.game_id` resolves as it does in the model. The preview shows the subquery's own select list, not the outer query's rows. It keeps the outer tables, not the outer query's join conditions or other filters, so with several outer tables it can show rows the full query would filter out. On BigQuery, Redshift and Snowflake the outer tables join the subquery's own `from`, so a column named without its alias, such as `order_id` in `select order_id from payments p where p.order_id = o.order_id`, is ambiguous there when an outer table has it too: write `p.order_id`. On DuckDB the subquery keeps its own scope, so it runs as written.
 
 A CTE inside another CTE's `with` gets **▶ Preview** and, in a diff, **⇄ Compare sides**, like a top-level one. Its preview keeps it inside the CTE that holds it, so names resolve as they do in the model.
 
