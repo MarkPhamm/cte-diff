@@ -174,6 +174,16 @@ test("strings with escapes, $$ blocks and with recursive", () => {
   assert.deepEqual(names(sql), ["a", "b"]);
 });
 
+test("a tagged dollar-quoted string, as DuckDB and Postgres take it, keeps the CTEs after it", () => {
+  const sql = "with payments as (select regexp_extract(status, $re$^([^']+)$re$, 1) as kind from p), totals as (select * from payments) select * from totals";
+  assert.deepEqual(names(sql), ["payments", "totals"]);
+  assert.ok(cteQuery(sql, "payments").includes("$re$^([^']+)$re$"));
+  // Only the same tag closes it; `$$` and another tag inside are text.
+  assert.deepEqual(names("with a as (select $q$ ) $$ $x$ ' $q$ as s), b as (select 2) select * from b"), ["a", "b"]);
+  // A Snowflake variable or positional column is not a quote.
+  assert.deepEqual(names("with a as (select $1, $v from t), b as (select 2) select * from b"), ["a", "b"]);
+});
+
 test("a CTE named in BigQuery backticks, and a backticked table holding a quote", () => {
   assert.deepEqual(names("with `orders` as (select 1) select * from `orders`"), ["`orders`"]);
   assert.deepEqual(names("with a as (select 1), `b` as (select * from a) select * from `b`"), ["a", "`b`"]);
