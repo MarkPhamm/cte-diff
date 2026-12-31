@@ -2,6 +2,7 @@
 
 ## 0.12.3
 
+- A DuckDB model with a tagged dollar-quoted string that holds an apostrophe or a parenthesis, such as `regexp_extract(status, $re$^([^']+)$re$, 1)`, gets ▶ Preview and ⇄ Compare sides on its CTEs, and they show in the sidebar. Before, only `$$...$$` was read as a string, so the parser found no CTEs and ▶ Preview said "No CTE named payments".
 - On DuckDB, ▶ Preview subquery works on a correlated subquery that names a column without its alias when an outer table has a column of that name, such as `in (select order_id from payments p where p.order_id = o.order_id)`. The subquery now runs in its own scope beside the outer tables, and the preview shows only its own columns. Before, the outer tables joined the subquery's `from`, and DuckDB failed with "Ambiguous reference to column name order_id". BigQuery, Redshift and Snowflake run the preview as before: there, write the column with its alias.
 - A `with recursive` CTE no longer shows ▶ Preview branch above its recursive member, the branch that reads the CTE itself, such as `select n + 1 from nums`. That branch runs only inside the recursion, so its preview always failed with "Table with name nums does not exist". The anchor branch and ▶ Preview of the CTE still work.
 - The sidebar marks the CTEs that read a CTE a `{% for %}` loop writes, such as `{{ s }}_payments as (...)`, as **reads a changed CTE** when that CTE changes, is added or removed, or reads a changed CTE itself, and the whole query with them. Before, a change inside the loop left every CTE and the whole query unmarked.

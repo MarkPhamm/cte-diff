@@ -108,6 +108,20 @@ function isDivision(sql: string, at: number, afterExpr = false): boolean {
   return operand && rest.split("'").length % 2 === 1 && rest.split("(").length <= rest.split(")").length;
 }
 
+/** Offset past the dollar-quoted string at `at`: `$$...$$` (Snowflake, DuckDB), which runs to the end when left open,
+ * or `$tag$...$tag$` (DuckDB, Postgres), which only the same tag closes. Undefined when no such string starts there,
+ * as for a Snowflake `$1` or `$variable`, or a tag that never closes. */
+function dollarEnd(sql: string, at: number): number | undefined {
+  if (sql.startsWith("$$", at)) {
+    const j = sql.indexOf("$$", at + 2);
+    return j < 0 ? sql.length : j + 2;
+  }
+  const tag = /^\$[\p{L}_][\p{L}\p{N}_]*\$/u.exec(sql.slice(at, at + 66))?.[0];
+  if (!tag) return undefined;
+  const j = sql.indexOf(tag, at + tag.length);
+  return j < 0 ? undefined : j + tag.length;
+}
+
 /** A BigQuery `#` comment starts a line or follows a comma or `(`. After an expression `#` can be Postgres XOR, so
  * there it is a comment only when the rest of its line wouldn't read as SQL: a quote or a `(` left open, as in
  * `# don't count cancelled`. */
@@ -164,8 +178,8 @@ function* tokens(sql: string, withStrings = false, withComments = false): Genera
       const end = tripleEnd(sql, i)!;
       if (withStrings) yield { kind: "string", text: sql.slice(i, end), start: i, end };
       i = end;
-    } else if (two === "$$") {
-      const end = skipTo("$$", i + 2);
+    } else if (dollarEnd(sql, i) !== undefined) {
+      const end = dollarEnd(sql, i)!;
       if (withStrings) yield { kind: "string", text: sql.slice(i, end), start: i, end };
       i = end;
     }
